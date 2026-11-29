@@ -35,6 +35,17 @@ A storage provisioner is required for the PostgreSQL and Redis `StatefulSet`s. T
 
 The `service-proxy` (nginx) `Deployment` uses the pod's `hostNetwork` so it listens on port 80 on the node where the pod is scheduled. Open the app using that node's IP address or hostname (no separate Ingress controller).
 
+On k3s-based local clusters that bundle Traefik (Rancher Desktop, k3s, k3d), Traefik already holds ports 80 and 443. The `service-proxy` pod then stays `Pending` with `didn't have free ports for the requested pod ports`. You have two options:
+
+- Disable Traefik. In Rancher Desktop, go to **Preferences** > **Kubernetes** and clear **Enable Traefik**.
+- Or turn off host networking on the deployment and reach the app with a port-forward:
+
+  ```bash
+  kubectl -n storedog patch deployment service-proxy --type=json \
+    -p '[{"op":"replace","path":"/spec/template/spec/hostNetwork","value":false}]'
+  kubectl port-forward -n storedog svc/service-proxy 8080:80   # then open http://localhost:8080
+  ```
+
 ## Using a Local Registry
 
 For a standard Kubernetes cluster, you'll need to set up a local registry that your cluster can access:
@@ -133,8 +144,15 @@ export SD_TAG=latest
 
 ```bash
 export REGISTRY_URL="ghcr.io/datadog/storedog"
-export SD_TAG=1.5.0
+export SD_TAG=1.5.2
 ```
+
+> [!IMPORTANT]
+> Release tags such as `1.5.2` are published for **amd64 only**. Only `latest` is multi-arch (amd64 and arm64). On arm64 nodes, such as Apple Silicon Macs running Rancher Desktop, kind or minikube, use `export SD_TAG=latest`. Otherwise the images run under emulation, and the frontend crashes during `next build` with `qemu: uncaught target signal 11 (Segmentation fault)`. To check an image's platforms:
+>
+> ```bash
+> docker buildx imagetools inspect ghcr.io/datadog/storedog/frontend:${SD_TAG}
+> ```
 
 ### Set environment variables for Storedog
 
@@ -155,7 +173,7 @@ export ENABLE_SSL=${ENABLE_SSL:-true}
 The Datadog environment variable `DD_ENV` is set in two places. Update both values as needed. The commands below uses `envsubst` to update the variable values in place before applying the definition file.
 
 * The `datadog/datadog-agent.yaml` file on line 19.
-* The `storedog-app/configmaps/storedog-config.yaml` file on line 22.
+* The `storedog-app/configmaps/shared-config.yaml` file on line 22.
 
 > [!IMPORTANT]
 > These values should match.
@@ -171,6 +189,65 @@ export ENABLE_SSL=false
 ```
 
 To test TLS on a local cluster instead, keep `ENABLE_SSL=true` and mount a certificate and key into the `service-proxy` container at `/etc/nginx/certs/cert.pem` and `/etc/nginx/certs/key.pem`.
+
+### Create the Datadog application key
+
+The `DatadogAgent` manifest references an `app-key` entry in `datadog-secret`, so the secret must contain one. The Agent only *uses* the application key for the Cluster Agent's External Metrics Server (Kubernetes autoscaling on Datadog metrics), which `datadog/datadog-agent.yaml` does not enable. Grant the key the least access possible:
+
+1. In Datadog, go to **Organization Settings** > **Service Accounts** and create a service account (for example `storedog-k8s`) with the **Datadog Read Only** role. A scoped key can't exceed its owner's permissions, so the account needs a role that can query metrics. A key owned by a service account keeps working when the person who set up the lab leaves the org.
+2. Open the service account, click **New Key** under **Application Keys**, and name it (for example `storedog-cluster-agent`).
+3. Edit the key's scopes and select only **`timeseries_query`** (read access to metrics for the External Metrics Server). A key with no scopes selected inherits every permission of its owner, so always select at least one scope.
+4. Copy the key immediately (some sites show it only once) and export it as `DD_APP_KEY`.
+
+If you have no permission to create service accounts, create the key from **Organization Settings** > **Application Keys** with the same single scope. See [API and application keys](https://docs.datadoghq.com/account_management/api-app-keys/) for details.
+
+#### From the command line with `pup`
+
+[`pup`](https://github.com/DataDog/pup), the Datadog CLI, can do the same steps. These commands are for `pup` v2.7, which takes request bodies as JSON files. Run `pup users service-accounts --help` if your version differs.
+
+1. Install `pup` and log in. `pup` doesn't request these scopes by default: creating the service account needs `service_account_write`, and giving it a role needs `user_access_manage` (without it, step 3 fails with `403 Cannot create users with given roles`):
+
+   ```bash
+   brew tap datadog-labs/pack && brew install datadog-labs/pack/pup   # or: npm install -g @datadog/pup
+   export DD_SITE=datadoghq.com   # your Datadog site
+   pup auth login --site "$DD_SITE" --extra-scopes service_account_write,user_access_manage
+   ```
+
+   This logs in as **you**, so your account needs the Service Account Write and User Access Manage permissions. `pup` also reads `DD_API_KEY`/`DD_APP_KEY` from the environment as a fallback, so don't export Storedog's `DD_APP_KEY` before this step.
+
+2. Find the ID of the **Datadog Read Only** role (named `Datadog Read Only Role` in the API):
+
+   ```bash
+   ROLE_ID=$(pup users roles list --filter "Datadog Read Only" | jq -r '.data[0].id')
+   ```
+
+3. Create the service account with that role and keep its ID:
+
+   ```bash
+   cat > /tmp/storedog-sa.json <<EOF
+   {"data": {"type": "users",
+     "attributes": {"name": "storedog-k8s", "email": "storedog-k8s@example.com", "service_account": true},
+     "relationships": {"roles": {"data": [{"type": "roles", "id": "${ROLE_ID}"}]}}}}
+   EOF
+   SA_ID=$(pup users service-accounts create --file /tmp/storedog-sa.json | jq -r '.data.id')
+   ```
+
+4. Create the application key with only the `timeseries_query` scope, and export it. The key value is returned only once:
+
+   ```bash
+   cat > /tmp/storedog-app-key.json <<'EOF'
+   {"data": {"type": "application_keys",
+     "attributes": {"name": "storedog-cluster-agent", "scopes": ["timeseries_query"]}}}
+   EOF
+   export DD_APP_KEY=$(pup users service-accounts app-keys create "$SA_ID" --file /tmp/storedog-app-key.json | jq -r '.data.attributes.key')
+   rm /tmp/storedog-sa.json /tmp/storedog-app-key.json
+   ```
+
+5. Check the key's scopes without printing its value:
+
+   ```bash
+   pup users service-accounts app-keys list "$SA_ID" | jq '.data[] | {name: .attributes.name, scopes: .attributes.scopes}'
+   ```
 
 ### Deploy the Datadog Operator
 
@@ -195,6 +272,14 @@ kubectl create secret generic datadog-secret \
 ```bash
 envsubst < k8s-manifests/datadog/datadog-agent.yaml | kubectl apply -f -
 ```
+
+> [!IMPORTANT]
+> The manifest sets `site: datadoghq.com` (US1). If your org is on another [Datadog site](https://docs.datadoghq.com/getting_started/site/), such as `datadoghq.eu`, replace the site when you apply it. Also set the frontend's RUM site after deploying Storedog (see [Non-US1 Datadog sites](#non-us1-datadog-sites)):
+>
+> ```bash
+> export DD_SITE=datadoghq.eu
+> envsubst < k8s-manifests/datadog/datadog-agent.yaml | sed "s/site: datadoghq.com/site: ${DD_SITE}/" | kubectl apply -f -
+> ```
 
 ### Deploy Cluster Setup and Storedog
 
@@ -265,7 +350,29 @@ The following command sets variables and deploys Puppeteer.
 envsubst < k8s-manifests/fake-traffic/puppeteer.yaml | kubectl apply -f -
 ```
 
+## Non-US1 Datadog sites
+
+The manifests default to US1 (`datadoghq.com`). For another site, such as `datadoghq.eu`:
+
+1. Apply the Datadog Agent with the site replaced, as shown in [Deploy the Datadog Operator](#deploy-the-datadog-operator).
+2. Set the frontend's RUM site. The frontend deployment doesn't set `NEXT_PUBLIC_DD_SITE`, so RUM data otherwise goes to US1:
+
+   ```bash
+   kubectl -n storedog set env deployment/frontend NEXT_PUBLIC_DD_SITE=${DD_SITE}
+   ```
+
 ## Troubleshooting
+
+- Pods `Evicted`, or `Pending` with an untolerated taint:
+
+  The node is probably under disk pressure. Local VMs fill up quickly, often from Docker build cache.
+
+  ```bash
+  kubectl describe node | grep -A6 Conditions   # look for DiskPressure True
+  docker system df                              # on Rancher Desktop / Docker Desktop
+  docker builder prune                          # frees the build cache
+  kubectl delete pods -n storedog --field-selector=status.phase=Failed
+  ```
 
 - Reset the all Storedog:
 
