@@ -403,14 +403,14 @@ A Kubernetes manifest for the Python Ads service is available in the `services/a
 
 ### Feature flags
 
-Some capabilities are hidden behind feature flags, which can be controlled via `services/frontend/site/featureFlags.config.json`. 
+Some capabilities are hidden behind feature flags, which can be controlled via `services/frontend/featureFlags.config.json`. 
 
 > [!NOTE]
 > Feature flags are available by default when running the application in development mode. If running in production, you'll need update the file and mount it into the frontend service container in the `docker-compose.yml` file.
 >
 > ```yaml
 > volumes:
->   - ./services/frontend/site/featureFlags.config.json:/app/featureFlags.config.json
+>   - ./services/frontend/featureFlags.config.json:/app/featureFlags.config.json
 > ```
 
 #### dbm 
@@ -503,7 +503,7 @@ This will create a new `restore.sql` file in the `services/postgres/db/` directo
 
 #### Worker
 
-The Spree application has a worker process that runs in the background. There is a specific Datadog tracer configuration for it in the `services/worker/` directory and is mounted into the worker container.
+The Spree application has a worker process (Sidekiq) that runs in the background. It runs from the same image as the backend with `WORKER=true`, which selects the worker-specific Datadog tracer configuration in `services/backend/config/initializers/datadog-tracer.rb`.
 
 ### Discounts
 
