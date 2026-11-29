@@ -172,6 +172,65 @@ export ENABLE_SSL=false
 
 To test TLS on a local cluster instead, keep `ENABLE_SSL=true` and mount a certificate and key into the `service-proxy` container at `/etc/nginx/certs/cert.pem` and `/etc/nginx/certs/key.pem`.
 
+### Create the Datadog application key
+
+The `DatadogAgent` manifest references an `app-key` entry in `datadog-secret`, so the secret must contain one. The Agent only *uses* the application key for the Cluster Agent's External Metrics Server (Kubernetes autoscaling on Datadog metrics), which `datadog/datadog-agent.yaml` does not enable. Grant the key the least access possible:
+
+1. In Datadog, go to **Organization Settings** > **Service Accounts** and create a service account (for example `storedog-k8s`) with the **Datadog Read Only** role. A scoped key can't exceed its owner's permissions, so the account needs a role that can query metrics. A key owned by a service account keeps working when the person who set up the lab leaves the org.
+2. Open the service account, click **New Key** under **Application Keys**, and name it (for example `storedog-cluster-agent`).
+3. Edit the key's scopes and select only **`timeseries_query`** (read access to metrics for the External Metrics Server). A key with no scopes selected inherits every permission of its owner, so always select at least one scope.
+4. Copy the key immediately (some sites show it only once) and export it as `DD_APP_KEY`.
+
+If you have no permission to create service accounts, create the key from **Organization Settings** > **Application Keys** with the same single scope. See [API and application keys](https://docs.datadoghq.com/account_management/api-app-keys/) for details.
+
+#### From the command line with `pup`
+
+[`pup`](https://github.com/DataDog/pup), the Datadog CLI, can do the same steps. These commands are for `pup` v2.7, which takes request bodies as JSON files. Run `pup users service-accounts --help` if your version differs.
+
+1. Install `pup` and log in. Creating service accounts needs the `service_account_write` scope, which `pup` doesn't request by default:
+
+   ```bash
+   brew tap datadog-labs/pack && brew install datadog-labs/pack/pup   # or: npm install -g @datadog/pup
+   export DD_SITE=datadoghq.com   # your Datadog site
+   pup auth login --extra-scopes service_account_write
+   ```
+
+   This logs in as **you**, so you need permission to manage service accounts. `pup` also reads `DD_API_KEY`/`DD_APP_KEY` from the environment as a fallback, so don't export Storedog's `DD_APP_KEY` before this step.
+
+2. Find the ID of the **Datadog Read Only** role:
+
+   ```bash
+   ROLE_ID=$(pup users roles list --filter "Datadog Read Only" | jq -r '.data[0].id')
+   ```
+
+3. Create the service account with that role and keep its ID:
+
+   ```bash
+   cat > /tmp/storedog-sa.json <<EOF
+   {"data": {"type": "users",
+     "attributes": {"name": "storedog-k8s", "email": "storedog-k8s@example.com", "service_account": true},
+     "relationships": {"roles": {"data": [{"type": "roles", "id": "${ROLE_ID}"}]}}}}
+   EOF
+   SA_ID=$(pup users service-accounts create --file /tmp/storedog-sa.json | jq -r '.data.id')
+   ```
+
+4. Create the application key with only the `timeseries_query` scope, and export it. The key value is returned only once:
+
+   ```bash
+   cat > /tmp/storedog-app-key.json <<'EOF'
+   {"data": {"type": "application_keys",
+     "attributes": {"name": "storedog-cluster-agent", "scopes": ["timeseries_query"]}}}
+   EOF
+   export DD_APP_KEY=$(pup users service-accounts app-keys create "$SA_ID" --file /tmp/storedog-app-key.json | jq -r '.data.attributes.key')
+   rm /tmp/storedog-sa.json /tmp/storedog-app-key.json
+   ```
+
+5. Check the key's scopes without printing its value:
+
+   ```bash
+   pup users service-accounts app-keys list "$SA_ID" | jq '.data[] | {name: .attributes.name, scopes: .attributes.scopes}'
+   ```
+
 ### Deploy the Datadog Operator
 
 1. Install the Datadog Operator with Helm:

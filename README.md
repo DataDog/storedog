@@ -68,7 +68,7 @@ See the [Environment Variables](#environment-variables) section below for more d
 
 1. Open the `.env` file and provide your Datadog credentials:
    - `DD_API_KEY`: Required for Datadog Agent and APM
-   - `DD_APP_KEY`: Required for Datadog API access
+   - `DD_APP_KEY`: Optional for Docker Compose (no service uses it)
    - `NEXT_PUBLIC_DD_APPLICATION_ID`: Required for RUM in frontend service
    - `NEXT_PUBLIC_DD_CLIENT_TOKEN`: Required for RUM in frontend service
 
@@ -113,7 +113,7 @@ See the [Environment Variables](#environment-variables) section below for more d
 These variables must be set for core functionality with Datadog, but will not affect the application's behavior. Find these values in your Datadog organization's settings, you'll need to create a RUM application for the `DD_APPLICATION_ID` and `DD_CLIENT_TOKEN` values.
 
 - `DD_API_KEY`: Your Datadog API key (required for monitoring)
-- `DD_APP_KEY`: Your Datadog application key (required for API access)
+- `DD_APP_KEY`: Your Datadog application key. Not used by the Docker Compose services. On Kubernetes it is required in the `datadog-secret`; see [Create the Datadog application key](./k8s-manifests/README.md#create-the-datadog-application-key) for the minimal scope
 - `NEXT_PUBLIC_DD_APPLICATION_ID`: Datadog RUM application ID (required for RUM in frontend service)
 - `NEXT_PUBLIC_DD_CLIENT_TOKEN`: Datadog RUM client token (required for RUM in frontend service)
 

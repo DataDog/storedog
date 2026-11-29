@@ -27,7 +27,7 @@ make help                            # list all Makefile targets (up, down, buil
 When a user asks to run Storedog locally with Compose, walk them through these steps:
 
 1. **Check Docker:** `docker info` succeeds and `docker compose version` works. Puppeteer is `linux/amd64` in compose, so Apple Silicon needs emulation (Rosetta or QEMU) for it.
-2. **Fill in `.env`:** `cp .env.template .env` (it's gitignored). Ask the user to fill in `DD_API_KEY`, `DD_APP_KEY`, `NEXT_PUBLIC_DD_APPLICATION_ID` and `NEXT_PUBLIC_DD_CLIENT_TOKEN` themselves; never echo or commit their values. Everything else has working defaults.
+2. **Fill in `.env`:** `cp .env.template .env` (it's gitignored). Ask the user to fill in `DD_API_KEY`, `NEXT_PUBLIC_DD_APPLICATION_ID` and `NEXT_PUBLIC_DD_CLIENT_TOKEN` themselves (`DD_APP_KEY` isn't used by any Compose service, so it can stay empty); never echo or commit their values. Everything else has working defaults.
 3. **Choose SSL or plain HTTP:** for local runs without a certificate, uncomment `ENABLE_SSL=false` in `.env` and uncomment `- '80:80'` under `service-proxy` in `docker-compose.dev.yml`. Both are needed for `http://localhost`. Don't commit the port-mapping change: the labs rely on it being off.
 4. **Start the stack:** `docker compose -f docker-compose.dev.yml up -d`. The first build takes several minutes.
 5. **Verify:** `docker compose -f docker-compose.dev.yml ps` shows every container up (`service-proxy` restart-looping usually means SSL is still on). Open `http://localhost`; nginx serves a loading page until the frontend is ready. Within a few minutes, APM services and RUM sessions show up in Datadog under `env:development` (or `DD_ENV`).
@@ -42,7 +42,7 @@ When a user asks to run Storedog on Kubernetes, walk them through these steps in
 - Identify the cluster type (kind, minikube, k3s, cloud, Instruqt VM), because it decides steps 2–4.
 
 **2. Collect inputs.** Ask the user to export these in their shell. Never echo secret values or write them to files.
-- Secrets: `DD_API_KEY`, `DD_APP_KEY`, `DD_APPLICATION_ID`, `DD_CLIENT_TOKEN` (RUM).
+- Secrets: `DD_API_KEY`, `DD_APP_KEY`, `DD_APPLICATION_ID`, `DD_CLIENT_TOKEN` (RUM). `datadog-secret` must contain an `app-key`, but it's only used by the Cluster Agent's External Metrics Server, which isn't enabled. Guide the user to create a service-account-owned application key scoped to `timeseries_query` only (see "Create the Datadog application key" in `k8s-manifests/README.md`), never an unscoped key with all their permissions. If `pup` is installed, offer to run the README's `pup` steps for them. `pup auth login` opens a browser, so the user runs that step themselves.
 - Images: `REGISTRY_URL` and `SD_TAG`. The default recommendation is the published images, `REGISTRY_URL=ghcr.io/datadog/storedog` and `SD_TAG` set to a release tag (`git tag --sort=-v:refname | grep -E '^[0-9]'`) or `latest`. They are multi-arch (amd64/arm64). Build into a local registry (`localhost:5000`, see the README) only when testing local code changes.
 - Versions/env: `DD_ENV` (e.g. `storedog-k8s`), `DD_VERSION_ADS`, `DD_VERSION_BACKEND`, `DD_VERSION_DISCOUNTS`, `DD_VERSION_NGINX`, `NEXT_PUBLIC_DD_VERSION_FRONTEND`.
 - `ENABLE_SSL`: must be exported explicitly. Use `false` on any cluster without Instruqt/GCP instance metadata (kind, minikube, most laptops). With `true`, the proxy downloads its certificate from that metadata and crash-loops without it.
