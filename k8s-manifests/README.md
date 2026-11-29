@@ -35,6 +35,17 @@ A storage provisioner is required for the PostgreSQL and Redis `StatefulSet`s. T
 
 The `service-proxy` (nginx) `Deployment` uses the pod's `hostNetwork` so it listens on port 80 on the node where the pod is scheduled. Open the app using that node's IP address or hostname (no separate Ingress controller).
 
+On k3s-based local clusters that bundle Traefik (Rancher Desktop, k3s, k3d), Traefik already holds ports 80 and 443. The `service-proxy` pod then stays `Pending` with `didn't have free ports for the requested pod ports`. You have two options:
+
+- Disable Traefik. In Rancher Desktop, go to **Preferences** > **Kubernetes** and clear **Enable Traefik**.
+- Or turn off host networking on the deployment and reach the app with a port-forward:
+
+  ```bash
+  kubectl -n storedog patch deployment service-proxy --type=json \
+    -p '[{"op":"replace","path":"/spec/template/spec/hostNetwork","value":false}]'
+  kubectl port-forward -n storedog svc/service-proxy 8080:80   # then open http://localhost:8080
+  ```
+
 ## Using a Local Registry
 
 For a standard Kubernetes cluster, you'll need to set up a local registry that your cluster can access:
@@ -135,6 +146,13 @@ export SD_TAG=latest
 export REGISTRY_URL="ghcr.io/datadog/storedog"
 export SD_TAG=1.5.2
 ```
+
+> [!IMPORTANT]
+> Release tags such as `1.5.2` are published for **amd64 only**. Only `latest` is multi-arch (amd64 and arm64). On arm64 nodes, such as Apple Silicon Macs running Rancher Desktop, kind or minikube, use `export SD_TAG=latest`. Otherwise the images run under emulation, and the frontend crashes during `next build` with `qemu: uncaught target signal 11 (Segmentation fault)`. To check an image's platforms:
+>
+> ```bash
+> docker buildx imagetools inspect ghcr.io/datadog/storedog/frontend:${SD_TAG}
+> ```
 
 ### Set environment variables for Storedog
 
@@ -255,6 +273,14 @@ kubectl create secret generic datadog-secret \
 envsubst < k8s-manifests/datadog/datadog-agent.yaml | kubectl apply -f -
 ```
 
+> [!IMPORTANT]
+> The manifest sets `site: datadoghq.com` (US1). If your org is on another [Datadog site](https://docs.datadoghq.com/getting_started/site/), such as `datadoghq.eu`, replace the site when you apply it. Also set the frontend's RUM site after deploying Storedog (see [Non-US1 Datadog sites](#non-us1-datadog-sites)):
+>
+> ```bash
+> export DD_SITE=datadoghq.eu
+> envsubst < k8s-manifests/datadog/datadog-agent.yaml | sed "s/site: datadoghq.com/site: ${DD_SITE}/" | kubectl apply -f -
+> ```
+
 ### Deploy Cluster Setup and Storedog
 
 The storedog-app definition files contain variables which need to be set before applying them to the cluster. The command below uses `envsubst` to substitute the environment variable in the definition file.
@@ -324,7 +350,29 @@ The following command sets variables and deploys Puppeteer.
 envsubst < k8s-manifests/fake-traffic/puppeteer.yaml | kubectl apply -f -
 ```
 
+## Non-US1 Datadog sites
+
+The manifests default to US1 (`datadoghq.com`). For another site, such as `datadoghq.eu`:
+
+1. Apply the Datadog Agent with the site replaced, as shown in [Deploy the Datadog Operator](#deploy-the-datadog-operator).
+2. Set the frontend's RUM site. The frontend deployment doesn't set `NEXT_PUBLIC_DD_SITE`, so RUM data otherwise goes to US1:
+
+   ```bash
+   kubectl -n storedog set env deployment/frontend NEXT_PUBLIC_DD_SITE=${DD_SITE}
+   ```
+
 ## Troubleshooting
+
+- Pods `Evicted`, or `Pending` with an untolerated taint:
+
+  The node is probably under disk pressure. Local VMs fill up quickly, often from Docker build cache.
+
+  ```bash
+  kubectl describe node | grep -A6 Conditions   # look for DiskPressure True
+  docker system df                              # on Rancher Desktop / Docker Desktop
+  docker builder prune                          # frees the build cache
+  kubectl delete pods -n storedog --field-selector=status.phase=Failed
+  ```
 
 - Reset the all Storedog:
 
