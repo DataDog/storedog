@@ -187,17 +187,17 @@ If you have no permission to create service accounts, create the key from **Orga
 
 [`pup`](https://github.com/DataDog/pup), the Datadog CLI, can do the same steps. These commands are for `pup` v2.7, which takes request bodies as JSON files. Run `pup users service-accounts --help` if your version differs.
 
-1. Install `pup` and log in. Creating service accounts needs the `service_account_write` scope, which `pup` doesn't request by default:
+1. Install `pup` and log in. `pup` doesn't request these scopes by default: creating the service account needs `service_account_write`, and giving it a role needs `user_access_manage` (without it, step 3 fails with `403 Cannot create users with given roles`):
 
    ```bash
    brew tap datadog-labs/pack && brew install datadog-labs/pack/pup   # or: npm install -g @datadog/pup
    export DD_SITE=datadoghq.com   # your Datadog site
-   pup auth login --extra-scopes service_account_write
+   pup auth login --site "$DD_SITE" --extra-scopes service_account_write,user_access_manage
    ```
 
-   This logs in as **you**, so you need permission to manage service accounts. `pup` also reads `DD_API_KEY`/`DD_APP_KEY` from the environment as a fallback, so don't export Storedog's `DD_APP_KEY` before this step.
+   This logs in as **you**, so your account needs the Service Account Write and User Access Manage permissions. `pup` also reads `DD_API_KEY`/`DD_APP_KEY` from the environment as a fallback, so don't export Storedog's `DD_APP_KEY` before this step.
 
-2. Find the ID of the **Datadog Read Only** role:
+2. Find the ID of the **Datadog Read Only** role (named `Datadog Read Only Role` in the API):
 
    ```bash
    ROLE_ID=$(pup users roles list --filter "Datadog Read Only" | jq -r '.data[0].id')
