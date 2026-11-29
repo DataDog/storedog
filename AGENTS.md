@@ -8,7 +8,9 @@ Storedog is a Dockerized, polyglot demo e-commerce app used in Datadog Learning 
 
 ## Running the stack
 
-Everything runs through Docker Compose; there is no supported way to run services standalone on the host.
+The stack runs as containers, either with **Docker Compose** (local development and most labs) or on **Kubernetes**. There is no supported way to run services standalone on the host. Both deployments define the same services, env vars and ports, so keep `docker-compose*.yml` and the manifests in `k8s-manifests/` (plus per-service `services/*/k8s-manifests/`) in sync when changing any of them.
+
+### Docker Compose
 
 ```sh
 cp .env.template .env               # set DD_API_KEY, RUM app id/client token, etc.
@@ -20,10 +22,17 @@ make help                            # list all Makefile targets (up, down, buil
 
 - `docker-compose.dev.yml` builds from `./services/*`, bind-mounts frontend and backend source (frontend runs `npm run dev` with hot reload), and sets `DD_ENV=development`.
 - `docker-compose.yml` pulls prebuilt `ghcr.io/datadog/storedog/*` images (`STOREDOG_IMAGE_VERSION`, default `latest`) and is what the labs use. It deliberately sets fewer env vars and relies on in-image defaults. Keep that in mind before adding required env vars.
-- `ENABLE_SSL` defaults to `true`. The proxy listens on 443, and port 80 is not published to the host by default. For plain `http://localhost`, uncomment the `'80:80'` mapping under `service-proxy`, or run with `ENABLE_SSL=false`.
-- Kubernetes manifests mirroring the compose setup live in `k8s-manifests/` (and per-service `k8s-manifests/` dirs). Keep them in sync when you change env vars, ports or services.
+- `ENABLE_SSL` defaults to `true`. The proxy then needs a certificate (Instruqt-provisioned or mounted) and fails to start without one. Port 80 is not published to the host by default.
 
-## Onboarding flow: getting started on Kubernetes
+When a user asks to run Storedog locally with Compose, walk them through these steps:
+
+1. **Check Docker:** `docker info` succeeds and `docker compose version` works. Puppeteer is `linux/amd64` in compose, so Apple Silicon needs emulation (Rosetta or QEMU) for it.
+2. **Fill in `.env`:** `cp .env.template .env` (it's gitignored). Ask the user to fill in `DD_API_KEY`, `DD_APP_KEY`, `NEXT_PUBLIC_DD_APPLICATION_ID` and `NEXT_PUBLIC_DD_CLIENT_TOKEN` themselves; never echo or commit their values. Everything else has working defaults.
+3. **Choose SSL or plain HTTP:** for local runs without a certificate, uncomment `ENABLE_SSL=false` in `.env` and uncomment `- '80:80'` under `service-proxy` in `docker-compose.dev.yml`. Both are needed for `http://localhost`. Don't commit the port-mapping change: the labs rely on it being off.
+4. **Start the stack:** `docker compose -f docker-compose.dev.yml up -d`. The first build takes several minutes.
+5. **Verify:** `docker compose -f docker-compose.dev.yml ps` shows every container up (`service-proxy` restart-looping usually means SSL is still on). Open `http://localhost`; nginx serves a loading page until the frontend is ready. Within a few minutes, APM services and RUM sessions show up in Datadog under `env:development` (or `DD_ENV`).
+
+### Kubernetes
 
 When a user asks to run Storedog on Kubernetes, walk them through these steps in order. Run each check, and stop to ask when a decision is theirs. `k8s-manifests/README.md` is the full reference; this section is the order to follow and the traps to avoid.
 
