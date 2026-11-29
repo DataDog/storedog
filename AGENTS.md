@@ -23,6 +23,51 @@ make help                            # list all Makefile targets (up, down, buil
 - `ENABLE_SSL` defaults to `true`. The proxy listens on 443, and port 80 is not published to the host by default. For plain `http://localhost`, uncomment the `'80:80'` mapping under `service-proxy`, or run with `ENABLE_SSL=false`.
 - Kubernetes manifests mirroring the compose setup live in `k8s-manifests/` (and per-service `k8s-manifests/` dirs). Keep them in sync when you change env vars, ports or services.
 
+## Onboarding flow: getting started on Kubernetes
+
+When a user asks to run Storedog on Kubernetes, walk them through these steps in order. Run each check, and stop to ask when a decision is theirs. `k8s-manifests/README.md` is the full reference; this section is the order to follow and the traps to avoid.
+
+**1. Check the context before changing anything.**
+- `kubectl config current-context` and `kubectl get nodes`. Confirm with the user that this is the cluster they intend to use; the flow installs cluster-wide resources (Datadog Operator, possibly a StorageClass).
+- Check that `kubectl`, `helm` and `envsubst` are installed (plus `docker` if building images).
+- Identify the cluster type (kind, minikube, k3s, cloud, Instruqt VM), because it decides steps 2–4.
+
+**2. Collect inputs.** Ask the user to export these in their shell. Never echo secret values or write them to files.
+- Secrets: `DD_API_KEY`, `DD_APP_KEY`, `DD_APPLICATION_ID`, `DD_CLIENT_TOKEN` (RUM).
+- Images: `REGISTRY_URL` and `SD_TAG`. The default recommendation is the published images, `REGISTRY_URL=ghcr.io/datadog/storedog` and `SD_TAG` set to a release tag (`git tag --sort=-v:refname | grep -E '^[0-9]'`) or `latest`. They are multi-arch (amd64/arm64). Build into a local registry (`localhost:5000`, see the README) only when testing local code changes.
+- Versions/env: `DD_ENV` (e.g. `storedog-k8s`), `DD_VERSION_ADS`, `DD_VERSION_BACKEND`, `DD_VERSION_DISCOUNTS`, `DD_VERSION_NGINX`, `NEXT_PUBLIC_DD_VERSION_FRONTEND`.
+- `ENABLE_SSL`: must be exported explicitly. Use `false` on any cluster without Instruqt/GCP instance metadata (kind, minikube, most laptops). With `true`, the proxy downloads its certificate from that metadata and crash-loops without it.
+- Before applying anything, verify that every variable is non-empty (e.g. `grep -rho '\${[A-Z_]*}' k8s-manifests | sort -u` lists them all). `envsubst` silently replaces unset variables with empty strings, so mistakes show up later as broken pods, not as errors.
+
+**3. Install the Datadog Agent.**
+```sh
+helm repo add datadog https://helm.datadoghq.com && helm repo update
+helm install datadog-operator datadog/datadog-operator
+kubectl create secret generic datadog-secret --from-literal api-key="$DD_API_KEY" --from-literal app-key="$DD_APP_KEY"
+envsubst < k8s-manifests/datadog/datadog-agent.yaml | kubectl apply -f -
+```
+
+**4. Storage (only if needed).** Run `kubectl get storageclass` first. If the cluster already has a default StorageClass (kind, minikube and cloud clusters do), **skip** `k8s-manifests/cluster-setup/`. It defines a default class named `standard`, which clashes with minikube's existing `standard`. On bare clusters without one, run `kubectl apply -R -f k8s-manifests/cluster-setup/`.
+
+**5. Deploy Storedog.**
+```sh
+kubectl create namespace storedog
+kubectl create secret generic datadog-secret -n storedog \
+  --from-literal=dd_application_id="$DD_APPLICATION_ID" --from-literal=dd_client_token="$DD_CLIENT_TOKEN"
+for f in k8s-manifests/storedog-app/*/*.yaml; do envsubst < "$f" | kubectl apply -n storedog -f -; done
+kubectl create namespace fake-traffic
+envsubst < k8s-manifests/fake-traffic/puppeteer.yaml | kubectl apply -f -
+```
+Puppeteer targets `service-proxy.storedog.svc.cluster.local`. If the user picked another namespace, update `STOREDOG_URL` in `puppeteer.yaml` and the `-n` flags.
+
+**6. Verify.**
+- `kubectl get pods -n storedog -w` until everything is `Running`, and `kubectl get pvc -n storedog` shows `Bound`. Backend and worker wait on postgres/redis, so early restarts are normal for a minute or two.
+- For `CrashLoopBackOff`, run `kubectl logs <pod> -n storedog --previous`. Common causes: `service-proxy` with `ENABLE_SSL=true` and no certificate; an empty image tag from an unset `SD_TAG`/`REGISTRY_URL`; PVCs stuck `Pending` (no default StorageClass).
+- Open the app. `service-proxy` uses `hostNetwork` on port 80 of its node (Instruqt/VMs: use the node IP). On kind/minikube/Docker Desktop, use `kubectl port-forward -n storedog svc/service-proxy 8080:80` and open `http://localhost:8080`.
+- In Datadog, confirm that APM services (`store-frontend-api`, `store-backend`, `store-worker`, `store-ads`, `store-discounts`, `service-proxy`) and RUM sessions for `store-frontend` (from Puppeteer) appear under `env:$DD_ENV` within a few minutes.
+
+**Iterating / teardown.** To reapply one manifest: `envsubst < k8s-manifests/storedog-app/deployments/<svc>.yaml | kubectl apply -n storedog -f -`. To restart a service: `kubectl rollout restart deployment -n storedog <svc>`. To reset everything: `kubectl delete namespace storedog fake-traffic` (cluster components and the operator can stay).
+
 ## Tests / lint
 
 There is no repo-wide test runner or CI test stage. CI (`.github/workflows/<service>.yml`) only builds multi-arch images and pushes them to GHCR on push to `main`, filtered by path. `release.yml` publishes all images with the release tag.

@@ -133,7 +133,7 @@ export SD_TAG=latest
 
 ```bash
 export REGISTRY_URL="ghcr.io/datadog/storedog"
-export SD_TAG=1.5.0
+export SD_TAG=1.5.2
 ```
 
 ### Set environment variables for Storedog
@@ -155,7 +155,7 @@ export ENABLE_SSL=${ENABLE_SSL:-true}
 The Datadog environment variable `DD_ENV` is set in two places. Update both values as needed. The commands below uses `envsubst` to update the variable values in place before applying the definition file.
 
 * The `datadog/datadog-agent.yaml` file on line 19.
-* The `storedog-app/configmaps/storedog-config.yaml` file on line 22.
+* The `storedog-app/configmaps/shared-config.yaml` file on line 22.
 
 > [!IMPORTANT]
 > These values should match.
