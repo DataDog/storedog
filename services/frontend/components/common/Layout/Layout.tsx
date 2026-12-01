@@ -106,8 +106,14 @@ const Layout: React.FC<Props> = ({ children, pageProps: { ...pageProps } }) => {
 
       setPages(pages)
     } catch (errorRes) {
-      const error = await errorRes.json()
-      console.error(error)
+      // Log only the message string so RUM shows "Bad request" rather than
+      // the serialized body `{ "message": "Bad request" }`
+      const message =
+        errorRes instanceof Response
+          ? (await errorRes.json().catch(() => null))?.message ??
+            errorRes.statusText
+          : (errorRes as Error).message
+      console.error(message)
     }
   }
 
