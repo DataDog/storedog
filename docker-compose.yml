@@ -9,6 +9,8 @@ services:
       - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true
       - DD_HOSTNAME=${DD_HOSTNAME}
       - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
+      # Read by the Postgres check through %%env_DATADOG_DB_PASSWORD%% in the postgres labels
+      - DATADOG_DB_PASSWORD=${DATADOG_DB_PASSWORD:?set DATADOG_DB_PASSWORD. The lab exports it in /root/.bashrc.}
     networks:
       - storedog-network
     volumes:
@@ -32,7 +34,8 @@ services:
       start_period: 60s
     restart: always
     ports:
-      - '3000:3000'
+      # Localhost only. service-proxy reaches the frontend over storedog-network.
+      - '127.0.0.1:3000:3000'
     depends_on:
       dd-agent:
         condition: service_started
@@ -80,7 +83,9 @@ services:
     volumes:
       - './services/backend:/app'
     environment:
-      - DB_HOST=postgres 
+      - DB_HOST=postgres
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD. The lab exports it in /root/.bashrc.}
       - DD_AGENT_HOST=dd-agent
       - DD_VERSION=1.0.0
       - DD_SERVICE=store-backend
@@ -111,6 +116,8 @@ services:
       - storedog-network
     environment:
       - WORKER=true
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD. The lab exports it in /root/.bashrc.}
       - DD_AGENT_HOST=dd-agent
       - DD_SERVICE=store-worker
       - DD_VERSION=1.0.0
@@ -140,7 +147,7 @@ services:
     environment:
       - FLASK_APP=discounts.py
       - FLASK_DEBUG=0
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD. The lab exports it in /root/.bashrc.}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_HOST=postgres
       - DD_AGENT_HOST=dd-agent
@@ -168,6 +175,8 @@ services:
         condition: service_started
     environment:
       - DD_AGENT_HOST=dd-agent
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD. The lab exports it in /root/.bashrc.}
       - DD_SERVICE=store-ads
       - DD_VERSION=1.0.0
       - DD_ENV=${DD_ENV}
@@ -216,11 +225,14 @@ services:
     build:
       context: ./services/postgres
     healthcheck:
-      test: ["CMD", "nc", "-z", "postgres", "5432"]
+      # Checks over TCP, because on the first start the image loads its data with a temporary
+      # socket-only server. The marker file is written by zz-datadog-db-password.sh, the last
+      # first-start step.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres && test -f /var/lib/postgresql/data/storedog-init-complete"]
       interval: 5s
       timeout: 5s
-      retries: 5
-      start_period: 40s
+      retries: 10
+      start_period: 120s
     restart: always
     depends_on:
       dd-agent:
@@ -231,7 +243,8 @@ services:
       - storedog-network
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD. The lab exports it in /root/.bashrc.}
+      - DATADOG_DB_PASSWORD=${DATADOG_DB_PASSWORD:?set DATADOG_DB_PASSWORD. The lab exports it in /root/.bashrc.}
       - DD_SERVICE=postgres
       - DD_VERSION=15
     labels:
@@ -240,7 +253,7 @@ services:
       com.datadoghq.tags.version: '15'
       com.datadoghq.ad.check_names: '["postgres"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":5432, "username":"datadog", "password":"datadog"}]'
+      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":5432, "username":"datadog", "password":"%%env_DATADOG_DB_PASSWORD%%"}]'
       com.datadoghq.ad.logs: '[{"source": "postgresql", "service": "postgres", "auto_multi_line_detection":true, "path": "/var/log/pg_log/postgresql*.json", "type": "file"}]'
   redis:
     image: redis:6.2-alpine
