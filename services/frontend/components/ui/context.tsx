@@ -211,6 +211,10 @@ export const useUI = () => {
 
 export const ManagedUIContext: FC = ({ children }) => (
   <UIProvider>
-    <ThemeProvider>{children}</ThemeProvider>
+    {/* The store only has a light palette (the dark one in base.css is
+        commented out). Following the OS would set color-scheme: dark on <html>,
+        and the browser would then draw native controls such as <select> dark
+        under the store's dark text. */}
+    <ThemeProvider forcedTheme="light">{children}</ThemeProvider>
   </UIProvider>
 )
