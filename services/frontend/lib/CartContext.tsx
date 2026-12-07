@@ -29,7 +29,7 @@ type CartContextType = {
   cartError: any
   cartUser: any
   setCart: (cart: Cart | {}) => void
-  cartInit: () => Promise<void>
+  cartInit: () => Promise<string | null>
   cartEmpty: () => Promise<void>
   cartDelete: () => Promise<void>
   cartAdd: (variantId: string, quantity: number) => Promise<any>
@@ -44,7 +44,7 @@ export const CartContext = createContext<CartContextType>({
   cartError: null,
   cartUser: null,
   setCart: () => {},
-  cartInit: async () => {},
+  cartInit: async () => null,
   cartEmpty: async () => {},
   cartDelete: async () => {},
   cartAdd: async () => {},
@@ -100,43 +100,43 @@ export const CartProvider = ({ children }: CartProviderProps) => {
   }, [])
 
   // init cart
-  const cartInit = async () => {
-    const cartToken = localStorage.getItem('cartToken')
+  // Resolves to the token of the cart now in state, or null if there isn't one.
+  const cartInit = async (): Promise<string | null> => {
+    const storedToken = localStorage.getItem('cartToken')
 
     try {
-      if (cartToken && cartToken !== 'undefined') {
-        let cart = await getCart({
-          order_token: cartToken,
+      let cart =
+        storedToken && storedToken !== 'undefined'
+          ? await getCart({
+              order_token: storedToken,
+              include:
+                'line_items,variants,variants.images,billing_address,shipping_address,user,payments,shipments,promotions',
+            })
+          : null
+
+      if (!cart?.id) {
+        localStorage.removeItem('cartToken')
+        cart = await createCart({
           include:
             'line_items,variants,variants.images,billing_address,shipping_address,user,payments,shipments,promotions',
         })
-
-        if (!cart.id) {
-          localStorage.removeItem('cartToken')
-          cart = await createCart({
-            include:
-              'line_items,variants,variants.images,billing_address,shipping_address,user,payments,shipments,promotions',
-          })
-          localStorage.setItem('cartToken', cart.customerId)
-        }
-
-        setCart(cart)
-        setCartToken(cart.customerId)
-        setCartError(null)
-      } else {
-        const cart = await createCart({
-          include:
-            'line_items,variants,variants.images,billing_address,shipping_address,user,payments,shipments,promotions',
-        })
-        localStorage.setItem('cartToken', cart.customerId)
-        setCart(cart)
-        setCartToken(cart.customerId)
-        setCartError(null)
-        return cartToken
       }
+
+      // createCart returns the failed response rather than throwing, and that
+      // must never land in state as if it were a cart.
+      if (!cart?.id) {
+        throw cart
+      }
+
+      localStorage.setItem('cartToken', cart.customerId)
+      setCart(cart)
+      setCartToken(cart.customerId)
+      setCartError(null)
+      return cart.customerId
     } catch (error) {
       console.log(error)
       setCartError(error)
+      return null
     }
   }
 
@@ -173,34 +173,29 @@ export const CartProvider = ({ children }: CartProviderProps) => {
   // add to cart
   const cartAdd = async (variantId: string, quantity: number) => {
     try {
-      if (cartToken) {
-        const cart = await addToCart({
-          order_token: cartToken,
-          variant_id: variantId,
-          quantity,
-          include:
-            'line_items,variants,variants.images,billing_address,shipping_address,user,payments,shipments,promotions',
-        })
-        if (cart?.error) {
-          throw new Error(cart.error)
-        }
-
-        setCart(cart)
-        setCartError(null)
-        trackCartUpdated(cart)
-        return cart
-      } else {
-        const cartToken = await cartInit()
-        const cart = await addToCart({
-          order_token: cartToken || '',
-          variant_id: variantId,
-          quantity,
-        })
-        setCart(cart)
-        setCartError(null)
-        trackCartUpdated(cart)
-        return cart
+      // The cart is created on mount, but the first click can beat that
+      // request, or the request can have failed.
+      const orderToken = cartToken || (await cartInit())
+      if (!orderToken) {
+        throw new Error('Cart not found')
       }
+
+      const cart = await addToCart({
+        order_token: orderToken,
+        variant_id: variantId,
+        quantity,
+        include:
+          'line_items,variants,variants.images,billing_address,shipping_address,user,payments,shipments,promotions',
+      })
+      // addToCart returns the API's error body rather than throwing.
+      if (!cart?.id) {
+        throw new Error(cart?.error || 'Could not add the item to the cart')
+      }
+
+      setCart(cart)
+      setCartError(null)
+      trackCartUpdated(cart)
+      return cart
     } catch (error) {
       console.log(error)
       setCartError(error)
