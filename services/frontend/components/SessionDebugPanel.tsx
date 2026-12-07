@@ -226,6 +226,18 @@ export default function SessionDebugPanel() {
     }
   }, [events.length, newestEventId])
 
+  // Reopening mounts a fresh log at the top, and the effect above only runs for
+  // new events, so the log would otherwise sit at the oldest events until one
+  // arrives. Reopening starts at the newest events, pinned.
+  useLayoutEffect(() => {
+    const content = contentRef.current
+    if (!isVisible || !content) {
+      return
+    }
+    content.scrollTop = content.scrollHeight
+    pinnedToBottomRef.current = true
+  }, [isVisible])
+
   const handleContentScroll = () => {
     const content = contentRef.current
     if (!content) {
