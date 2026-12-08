@@ -31,6 +31,9 @@ This deployment requires a cluster-level storage provisioner to function on a no
 
 A storage provisioner is required for the PostgreSQL and Redis `StatefulSet`s. This repository includes manifests for the **Rancher Local Path Provisioner** and a default `StorageClass` to use it.
 
+> [!IMPORTANT]
+> Skip the `cluster-setup/` manifests if your cluster already has a default `StorageClass`, for example k3s, Rancher Desktop, kind, or a managed cloud cluster. k3s and Rancher Desktop already run the Rancher Local Path Provisioner in `kube-system`: a second one with the same provisioner name (`rancher.io/local-path`) competes with it, and the `standard` `StorageClass` becomes a second default `StorageClass`. Check with `kubectl get storageclass`.
+
 ### HTTP access
 
 The `service-proxy` (nginx) `Deployment` uses the pod's `hostNetwork` so it listens on port 80 on the node where the pod is scheduled. Open the app using that node's IP address or hostname (no separate Ingress controller).
@@ -207,7 +210,7 @@ The storedog-app definition files contain variables which need to be set before 
 
 1. **Deploy Cluster Components (one-time setup per cluster):**
 
-Install the storage provisioner.
+Install the storage provisioner, unless your cluster already has a default `StorageClass` (see [Storage](#storage)).
 
 ```bash
 kubectl apply -R -f k8s-manifests/cluster-setup/
