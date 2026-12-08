@@ -98,6 +98,11 @@ spec:
                 configMapKeyRef:
                   name: storedog-config
                   key: DD_ENV
+            - name: NEXT_PUBLIC_DD_SITE
+              valueFrom:
+                configMapKeyRef:
+                  name: storedog-config
+                  key: DD_SITE
             - name: NEXT_PUBLIC_DD_APPLICATION_ID
               valueFrom:
                 secretKeyRef:
