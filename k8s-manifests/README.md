@@ -31,6 +31,9 @@ This deployment requires a cluster-level storage provisioner to function on a no
 
 A storage provisioner is required for the PostgreSQL and Redis `StatefulSet`s. This repository includes manifests for the **Rancher Local Path Provisioner** and a default `StorageClass` to use it.
 
+> [!IMPORTANT]
+> Skip the `cluster-setup/` manifests if your cluster already has a default `StorageClass`, for example k3s, Rancher Desktop, kind, or a managed cloud cluster. k3s and Rancher Desktop already run the Rancher Local Path Provisioner in `kube-system`: a second one with the same provisioner name (`rancher.io/local-path`) competes with it, and the `standard` `StorageClass` becomes a second default `StorageClass`. Check with `kubectl get storageclass`.
+
 ### HTTP access
 
 The `service-proxy` (nginx) `Deployment` uses the pod's `hostNetwork` so it listens on port 80 on the node where the pod is scheduled. Open the app using that node's IP address or hostname (no separate Ingress controller).
@@ -67,7 +70,7 @@ sudo systemctl restart docker
 3. Build and push **ALL** images to local registry:
 
 ```bash
-REGISTRY_URL=localhost:5000; find ./services -name Dockerfile | while read dockerfile; do context_dir=$(dirname "$dockerfile"); image_name=$(echo "$context_dir" | sed 's|^\./services/||; s|/|-|g'); full_tag="$REGISTRY_URL/$image_name:latest"; echo "Building $full_tag from $context_dir"; docker build -t "$full_tag" "$context_dir" && docker push "$full_tag"; done
+REGISTRY_URL=localhost:5000; find ./services -name Dockerfile | while read dockerfile; do context_dir=$(dirname "$dockerfile"); image_name=$(echo "$context_dir" | sed 's|^\./services/||; s|/|-|g'); full_tag="${REGISTRY_URL}/${image_name}:latest"; echo "Building $full_tag from $context_dir"; docker build -t "$full_tag" "$context_dir" && docker push "$full_tag"; done
 ```
 
 > [!IMPORTANT]
@@ -81,7 +84,7 @@ export REGISTRY_URL=localhost:5000
 
 ```bash
 SERVICE_NAME=discounts
-docker build -t $REGISTRY_URL/$SERVICE_NAME:latest ./services/$SERVICE_NAME && docker push $REGISTRY_URL/$SERVICE_NAME:latest
+docker build -t ${REGISTRY_URL}/${SERVICE_NAME}:latest ./services/${SERVICE_NAME} && docker push ${REGISTRY_URL}/${SERVICE_NAME}:latest
 ```
 
 ## Prerequisites
@@ -104,6 +107,7 @@ The deployment process uses several environment variables to template image loca
 | `REGISTRY_URL`                | Container registry base URL                 | `localhost:5000`               |
 | `SD_TAG`                      | Storedog image tag/version                  | `latest`                       |
 | `DD_ENV`                      | Datadog environment                         | `storedog-k8s`                 |
+| `DD_SITE`                     | [Datadog site](https://docs.datadoghq.com/getting_started/site/) of the Datadog Agent and RUM | `datadoghq.com` |
 | `DD_VERSION_ADS`              | Version tag for ads service                 | `1.0.0`                        |
 | `DD_VERSION_ADS_PYTHON`       | Version tag for ads Python service (optional) | `1.0.0`                        |
 | `DD_VERSION_BACKEND`          | Version tag for backend & worker services   | `1.0.0`                        |
@@ -140,6 +144,7 @@ export SD_TAG=1.5.0
 
 ```bash
 export DD_ENV=storedog-k8s
+export DD_SITE=${DD_SITE:-datadoghq.com}
 export DD_VERSION_ADS=1.0.0
 export DD_VERSION_ADS_PYTHON=1.0.0
 export DD_VERSION_BACKEND=1.0.0
@@ -148,6 +153,9 @@ export DD_VERSION_NGINX=1.28.0
 export NEXT_PUBLIC_DD_VERSION_FRONTEND=1.0.0
 export ENABLE_SSL=${ENABLE_SSL:-true}
 ```
+
+> [!IMPORTANT]
+> Always export `DD_SITE` before you run `envsubst` on `datadog/datadog-agent.yaml` and `storedog-app/configmaps/shared-config.yaml`: it sets the site that the Datadog Agent and RUM send to, for example `datadoghq.eu`. If `DD_SITE` is unset, `envsubst` writes an empty value.
 
 > [!IMPORTANT]
 > Always export `ENABLE_SSL` before you run `envsubst` on `storedog-app/deployments/nginx.yaml`. If `ENABLE_SSL` is unset, `envsubst` writes an empty value and the `service-proxy` pod starts with SSL disabled and no error.
@@ -202,7 +210,7 @@ The storedog-app definition files contain variables which need to be set before 
 
 1. **Deploy Cluster Components (one-time setup per cluster):**
 
-Install the storage provisioner.
+Install the storage provisioner, unless your cluster already has a default `StorageClass` (see [Storage](#storage)).
 
 ```bash
 kubectl apply -R -f k8s-manifests/cluster-setup/
