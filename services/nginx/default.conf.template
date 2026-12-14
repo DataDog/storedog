@@ -37,6 +37,11 @@ server {
         proxy_pass http://discounts:2814/;
     }
 
+    # Block the Spree admin UI and Sidekiq web UI from public access
+    location ~ ^/services/backend/+(admin|sidekiq)(/|$) {
+        return 404;
+    }
+
     # Reverse proxy for backend
     location /services/backend {
         proxy_set_header Host $host;

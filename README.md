@@ -499,6 +499,9 @@ Username: admin@storedog.com
 Password: password
 ```
 
+> [!NOTE]
+> The `service-proxy` (nginx) blocks `/services/backend/admin` and `/services/backend/sidekiq` with a 404, so you can't reach the admin interface or Sidekiq UI through the public proxy. To use them, connect to the backend directly (for example, `kubectl port-forward -n storedog svc/backend 4000:4000`) and open `http://localhost:4000/admin`.
+
 If you make any changes to the backend service, you will need to rebuild the Docker image to ensure new images uploaded are saved. You'll also need to create a restore point to ensure the new images are available in the database. 
 
 #### Database rebuild
