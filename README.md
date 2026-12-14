@@ -141,10 +141,20 @@ These variables must be set for core functionality with Datadog, but will not af
 ### Database Variables
 
 - `POSTGRES_USER`: Database username (default: `postgres`)
-- `POSTGRES_PASSWORD`: Database password (default: `postgres`)
+- `POSTGRES_PASSWORD`: Database password (default: `postgres`). Generate a random value in setup scripts. See [Setup script guidance](#setup-script-guidance-docker).
 - `DB_HOST`: PostgreSQL host (default: `postgres`)
 - `DB_PORT`: PostgreSQL port (default: `5432`)
 - `DB_POOL`: Database connection pool size (default: `25`)
+
+#### Setup script guidance (Docker)
+
+The `postgres` default is for local development. When a setup script deploys Storedog with Docker Compose, generate a random password before you start the containers:
+
+```bash
+export POSTGRES_PASSWORD=$(openssl rand -hex 16)
+echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" >> .env
+docker compose up -d
+```
 
 ### Backend and Worker Variables
 

@@ -14,14 +14,32 @@ k8s-manifests/
 ├── datadog/
 └── storedog-app/
     ├── configmaps/
-    ├── secrets/
     ├── deployments/
     └── statefulsets/
 ```
 
 - **`cluster-setup/`**: Manifests for cluster-wide components (storage and provisioner).
 - **`datadog/`**: Datadog agent manifest for observability.
-- **`storedog-app/`**: All manifests for the Storedog application, organized by resource type (configmaps, secrets, deployments, statefulsets).
+- **`storedog-app/`**: All manifests for the Storedog application, organized by resource type (configmaps, deployments, statefulsets).
+
+## Setup Script Guidance
+
+When a setup script (for example, an Instruqt `setup-control-plane` script) deploys Storedog, follow these rules for the Postgres password:
+
+- Generate the password with `openssl rand -hex 16` and stop the script if the value is empty.
+- Create the `storedog-secrets` Secret after you create the `storedog` namespace and before you apply the `statefulsets/` and `deployments/` manifests.
+- Don't add a Secret manifest to `storedog-app/`. The apply loop would overwrite the generated Secret.
+
+```bash
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+if [ -z "$POSTGRES_PASSWORD" ]; then
+  echo "Could not generate POSTGRES_PASSWORD" >&2
+  exit 1
+fi
+kubectl create secret generic storedog-secrets \
+  --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  -n storedog
+```
 
 ## Cluster Prerequisites
 
@@ -230,7 +248,18 @@ kubectl create secret generic datadog-secret \
   -n storedog
 ```
 
-4. **Deploy the Storedog Application:**
+4. **Create the Storedog Secret:**
+
+The repository doesn't include a Secret manifest, so the Postgres password never lives in source control. The following commands generate a random password and store it in the `storedog-secrets` Secret that the Postgres StatefulSet and the application deployments read:
+
+```bash
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+kubectl create secret generic storedog-secrets \
+  --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  -n storedog
+```
+
+5. **Deploy the Storedog Application:**
 
 The following command deploys all application components.
 
@@ -246,7 +275,7 @@ for file in k8s-manifests/storedog-app/**/*.yaml; do envsubst < "$file" | kubect
       envsubst < k8s-manifests/storedog-app/deployments/backend.yaml | kubectl apply -n storedog -f -
       ```
 
-5. **Deploy Puppeteer:**
+6. **Create the Puppeteer namespace:**
 
 The following command creates a `fake-traffic` namespace.
 
@@ -254,7 +283,7 @@ The following command creates a `fake-traffic` namespace.
 kubectl create namespace fake-traffic
 ```
 
-6. **Deploy Puppeteer:**
+7. **Deploy Puppeteer:**
 
 > [!IMPORTANT]
 > If you're using a namespace other than `storedog`, you must edit the `STOREDOG_URL` in `puppeteer.yaml`.
