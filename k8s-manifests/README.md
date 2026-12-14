@@ -51,7 +51,9 @@ A storage provisioner is required for the PostgreSQL and Redis `StatefulSet`s. T
 
 ### HTTP access
 
-The `service-proxy` (nginx) `Deployment` uses the pod's `hostNetwork` so it listens on port 80 on the node where the pod is scheduled. Open the app using that node's IP address or hostname (no separate Ingress controller).
+The `service-proxy` (nginx) `Deployment` publishes only port 443 on the node where the pod is scheduled, using `hostPort`. Open the app at `https://<node-ip-or-hostname>` (no separate Ingress controller). Other pods, such as Puppeteer, reach nginx on port 80 through the `service-proxy` Service, so port 80 isn't open on the node.
+
+The cluster's CNI must support `hostPort` (Flannel, Calico, Cilium, and k3s do).
 
 ## Using a Local Registry
 
@@ -186,6 +188,12 @@ To run on a local cluster (for example, kind or minikube) that has no GCP instan
 
 ```bash
 export ENABLE_SSL=false
+```
+
+With SSL disabled, nginx serves only port 80 and the node doesn't publish it. Use a port forward to open the app:
+
+```bash
+kubectl port-forward -n storedog svc/service-proxy 8080:80
 ```
 
 To test TLS on a local cluster instead, keep `ENABLE_SSL=true` and mount a certificate and key into the `service-proxy` container at `/etc/nginx/certs/cert.pem` and `/etc/nginx/certs/key.pem`.
