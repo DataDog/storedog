@@ -61,6 +61,8 @@ services:
       - DD_AGENT_HOST=dd-agent
       - DD_ENV=${DD_ENV:-production}
       - DISABLE_ADMIN_LOGIN=${DISABLE_ADMIN_LOGIN:-true}
+      - SIDEKIQ_PASSWORD
+      - SECRET_KEY_BASE
       - DD_SERVICE=store-backend
       - DD_VERSION=${DD_VERSION_BACKEND:-1.0.0}
       - DD_RUNTIME_METRICS_ENABLED=true

@@ -470,6 +470,44 @@ This will swap out the product card component with a version that doesn't have t
 
 Modify this functionality in `services/frontend/components/Product/ProductCard.tsx` and `services/frontend/components/Product/ProductCard-v2.tsx`.
 
+## Admin notes
+
+Storedog is a demo app that runs in short-lived lab environments. These defaults keep it from exposing an admin login or predictable secrets to the internet. Read this section before you add content, scale the backend, or change the proxy.
+
+### Backend security settings
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `DISABLE_ADMIN_LOGIN` | `true` | Rejects the Spree admin account on the login form and the OAuth token endpoint. Set to `false` to add or change content, then set it back to `true`. |
+| `SECRET_KEY_BASE` | Random on each backend start | Signs and encrypts session cookies, Devise tokens, and signed image URLs. Nobody needs to know it. Set it explicitly only when you run more than one backend replica. |
+| `SIDEKIQ_PASSWORD` | Random on each backend start | Password for the Sidekiq web UI at `/sidekiq`. Set it only if you use the UI. |
+
+A new random `SECRET_KEY_BASE` signs out existing sessions after a backend restart. Learners don't notice this because the storefront uses OAuth tokens.
+
+#### Turn on admin login
+
+1. Set `DISABLE_ADMIN_LOGIN=false`.
+   - **Docker Compose:** set it in `.env`, then run `docker compose up -d backend`.
+   - **Kubernetes:** run `kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=false -n storedog`.
+1. Reach the backend directly. The proxy blocks the admin UI (see below). For Kubernetes, run `kubectl port-forward -n storedog svc/backend 4000:4000`, then open `http://localhost:4000/admin`.
+1. Set `DISABLE_ADMIN_LOGIN=true` again when you finish.
+
+### Network exposure
+
+- The `service-proxy` (nginx) returns 404 for `/services/backend/admin` and `/services/backend/sidekiq`.
+- Docker Compose and Kubernetes publish only port 443 on the host. On Kubernetes, `service-proxy` uses `hostPort: 443` instead of `hostNetwork`, so other pod ports stay private.
+- Other pods reach nginx on port 80 through the `service-proxy` Service.
+- The nginx status endpoint on port 81 accepts only loopback and private network addresses.
+- Postgres and Redis are not published outside the cluster or the Docker network.
+
+### Postgres password
+
+Setup scripts generate a random Postgres password. See [Setup script guidance (Docker)](#setup-script-guidance-docker) and the [Kubernetes setup script guidance](k8s-manifests/README.md#setup-script-guidance).
+
+### Image version requirement
+
+The nginx changes and the backend settings above are part of the container images. They need Storedog 1.5.3 or later. Earlier images ignore `DISABLE_ADMIN_LOGIN` and use the old defaults.
+
 ## Image publication
 
 Images are stored in GHCR. On PR merges, only the affected services will be pushed to GHCR, using the `latest` tag. For example, if you only made changes to the `backend` service, then only the `backend` Github workflow will trigger and publish `ghcr.io/datadog/storedog/backend:latest`. 
@@ -500,13 +538,7 @@ Password: password
 ```
 
 > [!IMPORTANT]
-> Admin login is disabled by default. The backend rejects the admin account (the web form and the OAuth token endpoint) unless `DISABLE_ADMIN_LOGIN=false`. Set it to `false` only when you need to add or change content, then set it back to `true`.
->
-> - **Docker Compose:** set `DISABLE_ADMIN_LOGIN=false` in `.env` and run `docker compose up -d backend`.
-> - **Kubernetes:** run `kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=false -n storedog`.
-
-> [!NOTE]
-> The `service-proxy` (nginx) also blocks `/services/backend/admin` and `/services/backend/sidekiq` with a 404, so you can't reach the admin interface or Sidekiq UI through the public proxy. To use them, connect to the backend directly (for example, `kubectl port-forward -n storedog svc/backend 4000:4000`) and open `http://localhost:4000/admin`.
+> Admin login is disabled by default, and the proxy blocks the admin UI. See [Admin notes](#admin-notes) to turn it on.
 
 If you make any changes to the backend service, you will need to rebuild the Docker image to ensure new images uploaded are saved. You'll also need to create a restore point to ensure the new images are available in the database. 
 
