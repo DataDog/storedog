@@ -41,6 +41,17 @@ kubectl create secret generic storedog-secrets \
   -n storedog
 ```
 
+## Admin Login
+
+The backend disables the Spree admin account by default (`DISABLE_ADMIN_LOGIN` defaults to `true`), so deployed labs expose no admin login. To add or change content, enable it temporarily, then turn it back on:
+
+```bash
+kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=false -n storedog
+kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=true -n storedog
+```
+
+This setting requires a backend image built with the `disable_admin_login.rb` initializer (Storedog 1.5.3 or later).
+
 ## Cluster Prerequisites
 
 This deployment requires a cluster-level storage provisioner to function on a non-cloud or local Kubernetes setup. The manifests are included in the `cluster-setup/` directory.
