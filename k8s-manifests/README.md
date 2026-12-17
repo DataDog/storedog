@@ -14,14 +14,43 @@ k8s-manifests/
 ├── datadog/
 └── storedog-app/
     ├── configmaps/
-    ├── secrets/
     ├── deployments/
     └── statefulsets/
 ```
 
 - **`cluster-setup/`**: Manifests for cluster-wide components (storage and provisioner).
 - **`datadog/`**: Datadog agent manifest for observability.
-- **`storedog-app/`**: All manifests for the Storedog application, organized by resource type (configmaps, secrets, deployments, statefulsets).
+- **`storedog-app/`**: All manifests for the Storedog application, organized by resource type (configmaps, deployments, statefulsets).
+
+## Setup Script Guidance
+
+When a setup script (for example, an Instruqt `setup-control-plane` script) deploys Storedog, follow these rules for the Postgres password:
+
+- Generate the password with `openssl rand -hex 16` and stop the script if the value is empty.
+- Create the `storedog-secrets` Secret after you create the `storedog` namespace and before you apply the `statefulsets/` and `deployments/` manifests.
+- Don't add a Secret manifest to `storedog-app/`. The apply loop would overwrite the generated Secret.
+
+```bash
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+if [ -z "$POSTGRES_PASSWORD" ]; then
+  echo "Could not generate POSTGRES_PASSWORD" >&2
+  exit 1
+fi
+kubectl create secret generic storedog-secrets \
+  --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  -n storedog
+```
+
+## Admin Login
+
+The backend disables the Spree admin account by default (`DISABLE_ADMIN_LOGIN` defaults to `true`), so deployed labs expose no admin login. To add or change content, enable it temporarily, then turn it back on:
+
+```bash
+kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=false -n storedog
+kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=true -n storedog
+```
+
+This setting requires a backend image built with the `disable_admin_login.rb` initializer (Storedog 1.5.3 or later).
 
 ## Cluster Prerequisites
 
@@ -33,7 +62,9 @@ A storage provisioner is required for the PostgreSQL and Redis `StatefulSet`s. T
 
 ### HTTP access
 
-The `service-proxy` (nginx) `Deployment` uses the pod's `hostNetwork` so it listens on port 80 on the node where the pod is scheduled. Open the app using that node's IP address or hostname (no separate Ingress controller).
+The `service-proxy` (nginx) `Deployment` publishes only port 443 on the node where the pod is scheduled, using `hostPort`. Open the app at `https://<node-ip-or-hostname>` (no separate Ingress controller). Other pods, such as Puppeteer, reach nginx on port 80 through the `service-proxy` Service, so port 80 isn't open on the node.
+
+The cluster's CNI must support `hostPort` (Flannel, Calico, Cilium, and k3s do).
 
 ## Using a Local Registry
 
@@ -170,6 +201,12 @@ To run on a local cluster (for example, kind or minikube) that has no GCP instan
 export ENABLE_SSL=false
 ```
 
+With SSL disabled, nginx serves only port 80 and the node doesn't publish it. Use a port forward to open the app:
+
+```bash
+kubectl port-forward -n storedog svc/service-proxy 8080:80
+```
+
 To test TLS on a local cluster instead, keep `ENABLE_SSL=true` and mount a certificate and key into the `service-proxy` container at `/etc/nginx/certs/cert.pem` and `/etc/nginx/certs/key.pem`.
 
 ### Deploy the Datadog Operator
@@ -230,7 +267,18 @@ kubectl create secret generic datadog-secret \
   -n storedog
 ```
 
-4. **Deploy the Storedog Application:**
+4. **Create the Storedog Secret:**
+
+The repository doesn't include a Secret manifest, so the Postgres password never lives in source control. The following commands generate a random password and store it in the `storedog-secrets` Secret that the Postgres StatefulSet and the application deployments read:
+
+```bash
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+kubectl create secret generic storedog-secrets \
+  --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  -n storedog
+```
+
+5. **Deploy the Storedog Application:**
 
 The following command deploys all application components.
 
@@ -246,7 +294,7 @@ for file in k8s-manifests/storedog-app/**/*.yaml; do envsubst < "$file" | kubect
       envsubst < k8s-manifests/storedog-app/deployments/backend.yaml | kubectl apply -n storedog -f -
       ```
 
-5. **Deploy Puppeteer:**
+6. **Create the Puppeteer namespace:**
 
 The following command creates a `fake-traffic` namespace.
 
@@ -254,7 +302,7 @@ The following command creates a `fake-traffic` namespace.
 kubectl create namespace fake-traffic
 ```
 
-6. **Deploy Puppeteer:**
+7. **Deploy Puppeteer:**
 
 > [!IMPORTANT]
 > If you're using a namespace other than `storedog`, you must edit the `STOREDOG_URL` in `puppeteer.yaml`.

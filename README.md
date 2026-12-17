@@ -141,10 +141,20 @@ These variables must be set for core functionality with Datadog, but will not af
 ### Database Variables
 
 - `POSTGRES_USER`: Database username (default: `postgres`)
-- `POSTGRES_PASSWORD`: Database password (default: `postgres`)
+- `POSTGRES_PASSWORD`: Database password (default: `postgres`). Generate a random value in setup scripts. See [Setup script guidance](#setup-script-guidance-docker).
 - `DB_HOST`: PostgreSQL host (default: `postgres`)
 - `DB_PORT`: PostgreSQL port (default: `5432`)
 - `DB_POOL`: Database connection pool size (default: `25`)
+
+#### Setup script guidance (Docker)
+
+The `postgres` default is for local development. When a setup script deploys Storedog with Docker Compose, generate a random password before you start the containers:
+
+```bash
+export POSTGRES_PASSWORD=$(openssl rand -hex 16)
+echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" >> .env
+docker compose up -d
+```
 
 ### Backend and Worker Variables
 
@@ -460,6 +470,44 @@ This will swap out the product card component with a version that doesn't have t
 
 Modify this functionality in `services/frontend/components/Product/ProductCard.tsx` and `services/frontend/components/Product/ProductCard-v2.tsx`.
 
+## Admin notes
+
+Storedog is a demo app that runs in short-lived lab environments. These defaults keep it from exposing an admin login or predictable secrets to the internet. Read this section before you add content, scale the backend, or change the proxy.
+
+### Backend security settings
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `DISABLE_ADMIN_LOGIN` | `true` | Rejects the Spree admin account on the login form and the OAuth token endpoint. Set to `false` to add or change content, then set it back to `true`. |
+| `SECRET_KEY_BASE` | Random on each backend start | Signs and encrypts session cookies, Devise tokens, and signed image URLs. Nobody needs to know it. Set it explicitly only when you run more than one backend replica. |
+| `SIDEKIQ_PASSWORD` | Random on each backend start | Password for the Sidekiq web UI at `/sidekiq`. Set it only if you use the UI. |
+
+A new random `SECRET_KEY_BASE` signs out existing sessions after a backend restart. Learners don't notice this because the storefront uses OAuth tokens.
+
+#### Turn on admin login
+
+1. Set `DISABLE_ADMIN_LOGIN=false`.
+   - **Docker Compose:** set it in `.env`, then run `docker compose up -d backend`.
+   - **Kubernetes:** run `kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=false -n storedog`.
+1. Reach the backend directly. The proxy blocks the admin UI (see below). For Kubernetes, run `kubectl port-forward -n storedog svc/backend 4000:4000`, then open `http://localhost:4000/admin`.
+1. Set `DISABLE_ADMIN_LOGIN=true` again when you finish.
+
+### Network exposure
+
+- The `service-proxy` (nginx) returns 404 for `/services/backend/admin` and `/services/backend/sidekiq`.
+- Docker Compose and Kubernetes publish only port 443 on the host. On Kubernetes, `service-proxy` uses `hostPort: 443` instead of `hostNetwork`, so other pod ports stay private.
+- Other pods reach nginx on port 80 through the `service-proxy` Service.
+- The nginx status endpoint on port 81 accepts only loopback and private network addresses.
+- Postgres and Redis are not published outside the cluster or the Docker network.
+
+### Postgres password
+
+Setup scripts generate a random Postgres password. See [Setup script guidance (Docker)](#setup-script-guidance-docker) and the [Kubernetes setup script guidance](k8s-manifests/README.md#setup-script-guidance).
+
+### Image version requirement
+
+The nginx changes and the backend settings above are part of the container images. They need Storedog 1.5.3 or later. Earlier images ignore `DISABLE_ADMIN_LOGIN` and use the old defaults.
+
 ## Image publication
 
 Images are stored in GHCR. On PR merges, only the affected services will be pushed to GHCR, using the `latest` tag. For example, if you only made changes to the `backend` service, then only the `backend` Github workflow will trigger and publish `ghcr.io/datadog/storedog/backend:latest`. 
@@ -488,6 +536,9 @@ It's accessible at `http://localhost:4000`, but there's nothing at that path sin
 Username: admin@storedog.com
 Password: password
 ```
+
+> [!IMPORTANT]
+> Admin login is disabled by default, and the proxy blocks the admin UI. See [Admin notes](#admin-notes) to turn it on.
 
 If you make any changes to the backend service, you will need to rebuild the Docker image to ensure new images uploaded are saved. You'll also need to create a restore point to ensure the new images are available in the database. 
 

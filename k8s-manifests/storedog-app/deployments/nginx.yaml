@@ -45,8 +45,6 @@ spec:
             }
           }
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
       volumes:
         - name: apmsocketpath
           hostPath:
@@ -57,6 +55,7 @@ spec:
           ports:
             - containerPort: 80
             - containerPort: 443
+              hostPort: 443
           env:
             - name: NGINX_RESOLVER
               value: "kube-dns.kube-system.svc.cluster.local"
