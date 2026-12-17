@@ -155,7 +155,7 @@ export ENABLE_SSL=${ENABLE_SSL:-true}
 ```
 
 > [!IMPORTANT]
-> Always export `DD_SITE` before you run `envsubst` on `datadog/datadog-agent.yaml` and `storedog-app/configmaps/shared-config.yaml`: it sets the site that the Datadog Agent and RUM send to, for example `datadoghq.eu`. If `DD_SITE` is unset, `envsubst` writes an empty value.
+> Always export `DD_SITE` before you run `envsubst` on `datadog/datadog-agent.yaml` and `storedog-app/configmaps/shared-config.yaml`: it sets the site that the Datadog Agent and RUM send to, for example `datadoghq.eu`. If `DD_SITE` is unset, `envsubst` writes an empty value. The Datadog Operator then uses `datadoghq.com` and RUM falls back to `datadoghq.com`, so an unset value only matters for other sites.
 
 > [!IMPORTANT]
 > Always export `ENABLE_SSL` before you run `envsubst` on `storedog-app/deployments/nginx.yaml`. If `ENABLE_SSL` is unset, `envsubst` writes an empty value and the `service-proxy` pod starts with SSL disabled and no error.
