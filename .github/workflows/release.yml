@@ -36,7 +36,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Download, Tag, and Push Service Images
+      - name: Tag and Push Multi-arch Service Images
         run: |
           TAG=${GITHUB_REF/refs\/tags\//}
 
@@ -56,9 +56,9 @@ jobs:
           do
             echo "$i"
 
-            docker pull "$i":latest
-            docker tag "$i":latest "$i":$TAG
-            docker push "$i":$TAG
+            # Copy the full multi-arch manifest list (amd64 + arm64) from latest.
+            # docker pull/tag/push would only copy the runner's platform (amd64).
+            docker buildx imagetools create -t "$i":$TAG "$i":latest
 
           done
 
