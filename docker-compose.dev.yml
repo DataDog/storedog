@@ -51,6 +51,7 @@ services:
       - NEXT_PUBLIC_DD_SITE=${NEXT_PUBLIC_DD_SITE:-datadoghq.com}
       - NEXT_PUBLIC_DD_SERVICE_FRONTEND=store-frontend # used for client-side Next.js RUM configuration
       - NEXT_PUBLIC_DD_ENV=${DD_ENV:-development}
+      - NEXT_PUBLIC_DD_VERSION_FRONTEND=${NEXT_PUBLIC_DD_VERSION_FRONTEND:-1.0.0}
       - NEXT_PUBLIC_ADS_ROUTE=${NEXT_PUBLIC_ADS_ROUTE:-/services/ads}
       - NEXT_PUBLIC_DISCOUNTS_ROUTE=${NEXT_PUBLIC_DISCOUNTS_ROUTE:-/services/discounts}
       - NEXT_PUBLIC_DBM_ROUTE=${NEXT_PUBLIC_DBM_ROUTE:-/services/dbm}
@@ -66,11 +67,14 @@ services:
   backend:
     build:
       context: ./services/backend
-    command: wait-for-it postgres:5432 -- bundle exec ddprofrb exec rails s -b 0.0.0.0 -p 4000 --pid /app/tmp/pids/server.pid
+    command: bundle exec ddprofrb exec rails s -b 0.0.0.0 -p 4000 --pid /app/tmp/pids/server.pid
     depends_on:
-      - 'postgres'
-      - 'redis'
-      - 'dd-agent'
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      dd-agent:
+        condition: service_started
     networks:
       - storedog-network
     volumes:
@@ -87,6 +91,9 @@ services:
       - MAX_THREADS=${MAX_THREADS:-5}
       - DD_AGENT_HOST=dd-agent
       - DD_ENV=${DD_ENV:-development}
+      - DISABLE_ADMIN_LOGIN=${DISABLE_ADMIN_LOGIN:-true}
+      - SIDEKIQ_PASSWORD
+      - SECRET_KEY_BASE
       - DD_SERVICE=store-backend
       - DD_VERSION=${DD_VERSION_BACKEND:-1.0.0}
       - DD_RUNTIME_METRICS_ENABLED=true
@@ -100,12 +107,16 @@ services:
   worker:
     build:
       context: ./services/backend
-    command: wait-for-it postgres:5432 -- bundle exec ddprofrb exec sidekiq -C config/sidekiq.yml
+    command: bundle exec ddprofrb exec sidekiq -C config/sidekiq.yml
     depends_on:
-      - 'postgres'
-      - 'redis'
-      - 'backend'
-      - 'dd-agent'
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      backend:
+        condition: service_started
+      dd-agent:
+        condition: service_started
     networks:
       - storedog-network
     volumes:
@@ -136,10 +147,12 @@ services:
   discounts:
     build:
       context: ./services/discounts
-    command: wait-for-it postgres:5432 -- ddtrace-run flask run --port=2814 --host=0.0.0.0
+    command: ddtrace-run flask run --port=2814 --host=0.0.0.0
     depends_on:
-      - postgres
-      - dd-agent
+      postgres:
+        condition: service_healthy
+      dd-agent:
+        condition: service_started
     environment:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
@@ -164,8 +177,10 @@ services:
     build:
       context: ./services/ads/java
     depends_on:
-      - postgres
-      - dd-agent
+      postgres:
+        condition: service_healthy
+      dd-agent:
+        condition: service_started
     environment:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
@@ -188,13 +203,16 @@ services:
       context: ./services/nginx
     restart: always
     ports:
-      - '80:80'
+      # Uncomment for local testing (http://localhost). Containers reach service-proxy:80 over the Docker network without it.
+      # - '80:80'
+      - '443:443'
     networks:
       - storedog-network
     depends_on:
       - frontend
       - dd-agent
     environment:
+      - ENABLE_SSL=${ENABLE_SSL:-true}
       - DD_AGENT_HOST=dd-agent
       - DD_ENV=${DD_ENV:-development}
       - DD_SERVICE=service-proxy
@@ -212,6 +230,11 @@ services:
     restart: always
     depends_on:
       - dd-agent
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     volumes:
       - postgres_logs:/var/log/pg_log:rw
     networks:

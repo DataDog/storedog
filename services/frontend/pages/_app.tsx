@@ -40,6 +40,10 @@ datadogRum.init({
       propagatorTypes: ['tracecontext', 'datadog', 'b3', 'b3multi'],
     },
     {
+      match: /https:\/\/.*\.instruqt\.io/,
+      propagatorTypes: ['tracecontext', 'datadog', 'b3', 'b3multi'],
+    },
+    {
       match: /^http:\/\/localhost(:\d+)?$/,
       propagatorTypes: ['tracecontext', 'datadog', 'b3', 'b3multi'],
     },
@@ -49,6 +53,9 @@ datadogRum.init({
     },
   ],
   traceSampleRate: 100,
+  // v7 defaults this to true, which adds a `baggage` header to traced requests.
+  // service-proxy doesn't allow that header for cross-origin lab domains, so keep it off.
+  propagateTraceBaggage: false,
   allowUntrustedEvents: true,
   beforeSend: (event) => {
     if (

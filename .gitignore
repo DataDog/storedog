@@ -52,3 +52,9 @@ yarn-debug.log*
 .env.test.local
 .env.production.local
 .env.local
+
+# local SSL certs/keys used for testing ENABLE_SSL
+certs/
+
+# Gradle
+.gradle/

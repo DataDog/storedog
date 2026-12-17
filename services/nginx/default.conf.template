@@ -12,6 +12,7 @@ upstream ads_upstream {
 
 server {
     listen 80;
+    ${SSL_LISTEN_BLOCK}
 
     # Reverse proxy for ads
     location /services/ads {
@@ -36,6 +37,11 @@ server {
         proxy_pass http://discounts:2814/;
     }
 
+    # Block the Spree admin UI and Sidekiq web UI from public access
+    location ~ ^/services/backend/+(admin|sidekiq)(/|$) {
+        return 404;
+    }
+
     # Reverse proxy for backend
     location /services/backend {
         proxy_set_header Host $host;
@@ -56,11 +62,13 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
+        # Use a variable for the proxy_pass to force runtime resolution.
+        # Keep this before the rewrite: "break" stops later rewrite-phase directives, including "set".
+        set $upstream_dbm "http://dbm:7595";
+
         # Strip /services/dbm from the path before proxying
         rewrite ^/services/dbm(/.*)$ $1 break;
 
-        # Use a variable for the proxy_pass to force runtime resolution
-        set $upstream_dbm "http://dbm:7595/";
         proxy_pass $upstream_dbm;
 
         # Error handling as suggested before

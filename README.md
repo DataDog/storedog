@@ -68,11 +68,19 @@ See the [Environment Variables](#environment-variables) section below for more d
 
 1. Open the `.env` file and provide your Datadog credentials:
    - `DD_API_KEY`: Required for Datadog Agent and APM
-   - `DD_APP_KEY`: Required for Datadog API access
+   - `DD_APP_KEY`: Optional for Docker Compose (no service uses it)
    - `NEXT_PUBLIC_DD_APPLICATION_ID`: Required for RUM in frontend service
    - `NEXT_PUBLIC_DD_CLIENT_TOKEN`: Required for RUM in frontend service
 
-   You can find or create these values in your Datadog organization. All other variables have sensible defaults and can be left as-is.
+   You can find or create these values in your Datadog organization. All other variables have sensible defaults and can be left as-is, except for `ENABLE_SSL` in the next step.
+
+1. Uncomment `ENABLE_SSL=false` in the `.env` file.
+
+   SSL is enabled by default, and the `service-proxy` container fails to start without a certificate. A local environment has neither GCP instance metadata nor a mounted certificate, so disable SSL for local development. See [SSL/TLS on the service proxy](#ssltls-on-the-service-proxy) for details and for how to test with a local certificate.
+
+1. Uncomment the `'80:80'` port mapping under `service-proxy` in `docker-compose.dev.yml`.
+
+   The compose files don't publish port `80` to your machine by default, so `http://localhost` doesn't work until you do. Containers reach each other on port `80` over the Docker network without this mapping.
 
 ### Starting the application
 
@@ -105,7 +113,7 @@ See the [Environment Variables](#environment-variables) section below for more d
 These variables must be set for core functionality with Datadog, but will not affect the application's behavior. Find these values in your Datadog organization's settings, you'll need to create a RUM application for the `DD_APPLICATION_ID` and `DD_CLIENT_TOKEN` values.
 
 - `DD_API_KEY`: Your Datadog API key (required for monitoring)
-- `DD_APP_KEY`: Your Datadog application key (required for API access)
+- `DD_APP_KEY`: Your Datadog application key. Not used by the Docker Compose services. On Kubernetes it is required in the `datadog-secret`; see [Create the Datadog application key](./k8s-manifests/README.md#create-the-datadog-application-key) for the minimal scope
 - `NEXT_PUBLIC_DD_APPLICATION_ID`: Datadog RUM application ID (required for RUM in frontend service)
 - `NEXT_PUBLIC_DD_CLIENT_TOKEN`: Datadog RUM client token (required for RUM in frontend service)
 
@@ -133,10 +141,20 @@ These variables must be set for core functionality with Datadog, but will not af
 ### Database Variables
 
 - `POSTGRES_USER`: Database username (default: `postgres`)
-- `POSTGRES_PASSWORD`: Database password (default: `postgres`)
+- `POSTGRES_PASSWORD`: Database password (default: `postgres`). Generate a random value in setup scripts. See [Setup script guidance](#setup-script-guidance-docker).
 - `DB_HOST`: PostgreSQL host (default: `postgres`)
 - `DB_PORT`: PostgreSQL port (default: `5432`)
 - `DB_POOL`: Database connection pool size (default: `25`)
+
+#### Setup script guidance (Docker)
+
+The `postgres` default is for local development. When a setup script deploys Storedog with Docker Compose, generate a random password before you start the containers:
+
+```bash
+export POSTGRES_PASSWORD=$(openssl rand -hex 16)
+echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" >> .env
+docker compose up -d
+```
 
 ### Backend and Worker Variables
 
@@ -198,6 +216,103 @@ These variables control the upstream configuration for the ads services in the N
 - `ADS_B_PERCENT`: Percentage of traffic to route to the B (Python) ads service (default: `0`). The remainder goes to the A (Java) ads service.
   - Set to a value between `0` and `100` to control the split.
 
+> [!IMPORTANT]
+> When `ENABLE_SSL` is set to `true`, the `service-proxy` container looks for a certificate and key at `/etc/nginx/certs/cert.pem` and `/etc/nginx/certs/key.pem`. If they aren't already mounted there, it tries to download them from GCP instance metadata. Otherwise, the service-proxy exits with an error on startup.
+
+- `ENABLE_SSL`: Enables HTTPS on the service-proxy container, listening on port `443` (default: `true` in the shipped Docker Compose files and Kubernetes manifests). Only the exact value `true` enables it; any other value, including an empty value, is treated as disabled. See [SSL/TLS on the service proxy](#ssltls-on-the-service-proxy).
+
+## SSL/TLS on the service proxy
+
+SSL is enabled by default. The shipped `docker-compose.yml`, `docker-compose.dev.yml`, and Kubernetes manifests set `ENABLE_SSL` to `true`, so the service-proxy terminates TLS on port `443` in addition to serving HTTP on port `80` inside the Docker or Kubernetes network.
+
+This matters because some labs expose Storedog through Instruqt's external ingress (`*.instruqt.io`), which is unauthenticated and does not terminate HTTPS on Storedog's behalf. Labs reached through Instruqt's learner proxy (`*.env.play.instruqt.com`) get HTTPS from Instruqt, but can still use the default.
+
+Situations where a lab typically needs this:
+- Datadog Synthetic browser tests, which need a valid HTTPS URL to run reliably against the lab
+- Demonstrating browser features that require a secure context (for example, Service Workers or WebAuthn)
+- A lab where an external service needs a stable public URL to call back into Storedog (for example, webhooks), rather than Instruqt's session-scoped learner proxy
+
+Internal service-to-service traffic (`NEXT_PUBLIC_FRONTEND_API_ROUTE`, Puppeteer's `STOREDOG_URL`, both defaulting to `http://service-proxy:80`) is unaffected by `ENABLE_SSL`, since `listen 80;` always stays present in the generated config regardless of this setting. No other service's configuration needs to change.
+
+> [!IMPORTANT]
+> When `ENABLE_SSL=true`, the service-proxy must find a certificate and key. It checks `/etc/nginx/certs/cert.pem` and `/etc/nginx/certs/key.pem` first, then tries to download them from GCP instance metadata. If neither source has them, the service-proxy exits with an error on startup. It does not fall back to HTTP. Provide a certificate, run on an Instruqt VM that provisions one, or disable SSL.
+
+### Which setup do I need?
+
+1. **Local development with Docker Compose:** disable SSL and publish port `80`. Copy `.env.template` to `.env`, uncomment `ENABLE_SSL=false`, and uncomment the `'80:80'` mapping in the compose file.
+1. **Local development with Kubernetes (for example, kind or minikube):** disable SSL. Run `export ENABLE_SSL=false` before you apply the manifests. Don't edit the manifest files.
+1. **Local TLS testing with your own certificate:** keep SSL enabled and mount the certificate and key. See [Use your own certificate](#use-your-own-certificate).
+1. **Instruqt lab with external ingress (`https://*.instruqt.io`):** keep SSL enabled and provision a certificate in the track's `config.yml`. See [Instruqt lab setup](#instruqt-lab-setup).
+1. **Instruqt lab reached only through the learner proxy:** either provision a certificate, or disable SSL because Instruqt already terminates HTTPS.
+
+### Instruqt lab setup
+
+Add `provision_ssl_certificate: true` to the virtual machine that runs the service-proxy in the track's `config.yml`. Instruqt then exposes the certificate through GCP instance metadata, and the service-proxy downloads it on startup. For more information, see the [Instruqt SSL certificates documentation](https://docs.instruqt.com/sandboxes/hosts/ssl-certificates).
+
+```yaml
+version: "3"
+virtualmachines:
+  - name: storedog-host
+    image: ubuntu-2204
+    machine_type: n2-standard-4
+    shell: /bin/bash
+    allow_external_ingress:
+      - https
+    provision_ssl_certificate: true
+```
+
+- Set `provision_ssl_certificate: true` on the VM that runs the service-proxy. For Docker Compose, that is the VM running `docker compose`. For Kubernetes, that is the node where the `service-proxy` pod is scheduled.
+- Include `https` in `allow_external_ingress` so learners can reach port `443` through the external ingress URL.
+- In a split control-plane/worker Kubernetes topology, enable the certificate on the worker node exposed through external ingress.
+
+### Docker Compose
+
+The `service-proxy` service already publishes port `443` and sets `ENABLE_SSL=${ENABLE_SSL:-true}`. The `'80:80'` mapping is commented out because only outside traffic needs it, such as `http://localhost` in local testing:
+
+```yaml
+service-proxy:
+  ports:
+    # - '80:80'
+    - '443:443'
+  environment:
+    - ENABLE_SSL=${ENABLE_SSL:-true}
+```
+
+To disable SSL, set `ENABLE_SSL=false` in your `.env` file (uncomment the line in `.env.template`) or in your shell:
+
+```bash
+ENABLE_SSL=false docker compose -f docker-compose.dev.yml up -d
+```
+
+#### Use your own certificate
+
+To test TLS locally, keep SSL enabled and add a volume to the `service-proxy` service. Place your certificate and key at `./certs/cert.pem` and `./certs/key.pem` before starting. Then visit `https://localhost`.
+
+```yaml
+service-proxy:
+  volumes:
+    - ./certs:/etc/nginx/certs:ro
+```
+
+### Kubernetes
+
+The `k8s-manifests/storedog-app/deployments/nginx.yaml` manifest sets `ENABLE_SSL` to `${ENABLE_SSL}`, which `envsubst` fills in from your shell. Export it before you apply the manifests. The default is `true`:
+
+```bash
+export ENABLE_SSL=${ENABLE_SSL:-true}
+```
+
+To disable SSL for a local cluster, export `false` instead:
+
+```bash
+export ENABLE_SSL=false
+```
+
+> [!IMPORTANT]
+> If `ENABLE_SSL` is unset when you run `envsubst`, the `service-proxy` pod gets an empty value and starts with SSL disabled, with no error. Always export it. See the [Kubernetes README](./k8s-manifests/README.md#ssltls-on-the-service-proxy) for the full deployment steps.
+
+With SSL enabled, the pod downloads its certificate from GCP instance metadata, so it needs no certificate volume on Instruqt. The reference file [`services/nginx/k8s-manifests/nginx-ssl.yaml`](./services/nginx/k8s-manifests/nginx-ssl.yaml) is kept identical to the deployed `nginx.yaml`.
+
 ## Optional features
 
 There are several features that can be enabled by setting environment variables and feature flags.
@@ -232,6 +347,7 @@ This requires running a second Ads service in addition to the default Java Ads s
         image: ghcr.io/datadog/storedog/ads-python:${STOREDOG_IMAGE_VERSION:-latest}
         build: # Only used if building from source in development
           context: ./services/ads/python
+        command: wait-for-it postgres:5432 -- ddtrace-run flask run --port=3030 --host=0.0.0.0
         depends_on:
           - postgres
           - dd-agent
@@ -297,14 +413,14 @@ A Kubernetes manifest for the Python Ads service is available in the `services/a
 
 ### Feature flags
 
-Some capabilities are hidden behind feature flags, which can be controlled via `services/frontend/site/featureFlags.config.json`. 
+Some capabilities are hidden behind feature flags, which can be controlled via `services/frontend/featureFlags.config.json`. 
 
 > [!NOTE]
 > Feature flags are available by default when running the application in development mode. If running in production, you'll need update the file and mount it into the frontend service container in the `docker-compose.yml` file.
 >
 > ```yaml
 > volumes:
->   - ./services/frontend/site/featureFlags.config.json:/app/featureFlags.config.json
+>   - ./services/frontend/featureFlags.config.json:/app/featureFlags.config.json
 > ```
 
 #### dbm 
@@ -354,6 +470,44 @@ This will swap out the product card component with a version that doesn't have t
 
 Modify this functionality in `services/frontend/components/Product/ProductCard.tsx` and `services/frontend/components/Product/ProductCard-v2.tsx`.
 
+## Admin notes
+
+Storedog is a demo app that runs in short-lived lab environments. These defaults keep it from exposing an admin login or predictable secrets to the internet. Read this section before you add content, scale the backend, or change the proxy.
+
+### Backend security settings
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `DISABLE_ADMIN_LOGIN` | `true` | Rejects the Spree admin account on the login form and the OAuth token endpoint. Set to `false` to add or change content, then set it back to `true`. |
+| `SECRET_KEY_BASE` | Random on each backend start | Signs and encrypts session cookies, Devise tokens, and signed image URLs. Nobody needs to know it. Set it explicitly only when you run more than one backend replica. |
+| `SIDEKIQ_PASSWORD` | Random on each backend start | Password for the Sidekiq web UI at `/sidekiq`. Set it only if you use the UI. |
+
+A new random `SECRET_KEY_BASE` signs out existing sessions after a backend restart. Learners don't notice this because the storefront uses OAuth tokens.
+
+#### Turn on admin login
+
+1. Set `DISABLE_ADMIN_LOGIN=false`.
+   - **Docker Compose:** set it in `.env`, then run `docker compose up -d backend`.
+   - **Kubernetes:** run `kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=false -n storedog`.
+1. Reach the backend directly. The proxy blocks the admin UI (see below). For Kubernetes, run `kubectl port-forward -n storedog svc/backend 4000:4000`, then open `http://localhost:4000/admin`.
+1. Set `DISABLE_ADMIN_LOGIN=true` again when you finish.
+
+### Network exposure
+
+- The `service-proxy` (nginx) returns 404 for `/services/backend/admin` and `/services/backend/sidekiq`.
+- Docker Compose and Kubernetes publish only port 443 on the host. On Kubernetes, `service-proxy` uses `hostPort: 443` instead of `hostNetwork`, so other pod ports stay private.
+- Other pods reach nginx on port 80 through the `service-proxy` Service.
+- The nginx status endpoint on port 81 accepts only loopback and private network addresses.
+- Postgres and Redis are not published outside the cluster or the Docker network.
+
+### Postgres password
+
+Setup scripts generate a random Postgres password. See [Setup script guidance (Docker)](#setup-script-guidance-docker) and the [Kubernetes setup script guidance](k8s-manifests/README.md#setup-script-guidance).
+
+### Image version requirement
+
+The nginx changes and the backend settings above are part of the container images. They need Storedog 1.6.0 or later. Earlier images ignore `DISABLE_ADMIN_LOGIN` and use the old defaults.
+
 ## Image publication
 
 Images are stored in GHCR. On PR merges, only the affected services will be pushed to GHCR, using the `latest` tag. For example, if you only made changes to the `backend` service, then only the `backend` Github workflow will trigger and publish `ghcr.io/datadog/storedog/backend:latest`. 
@@ -383,6 +537,9 @@ Username: admin@storedog.com
 Password: password
 ```
 
+> [!IMPORTANT]
+> Admin login is disabled by default, and the proxy blocks the admin UI. See [Admin notes](#admin-notes) to turn it on.
+
 If you make any changes to the backend service, you will need to rebuild the Docker image to ensure new images uploaded are saved. You'll also need to create a restore point to ensure the new images are available in the database. 
 
 #### Database rebuild
@@ -397,7 +554,7 @@ This will create a new `restore.sql` file in the `services/postgres/db/` directo
 
 #### Worker
 
-The Spree application has a worker process that runs in the background. There is a specific Datadog tracer configuration for it in the `services/worker/` directory and is mounted into the worker container.
+The Spree application has a worker process (Sidekiq) that runs in the background. It runs from the same image as the backend with `WORKER=true`, which selects the worker-specific Datadog tracer configuration in `services/backend/config/initializers/datadog-tracer.rb`.
 
 ### Discounts
 
