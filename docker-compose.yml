@@ -58,6 +58,8 @@ services:
     networks:
       - storedog-network
     environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - DD_AGENT_HOST=dd-agent
       - DD_ENV=${DD_ENV:-production}
       - DISABLE_ADMIN_LOGIN=${DISABLE_ADMIN_LOGIN:-true}
@@ -87,6 +89,8 @@ services:
       - storedog-network
     environment:
       - WORKER=true
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - DD_AGENT_HOST=dd-agent
       - DD_ENV=${DD_ENV:-production}
       - DD_SERVICE=store-worker
@@ -106,6 +110,8 @@ services:
       dd-agent:
         condition: service_started
     environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - DD_AGENT_HOST=dd-agent
       - DD_ENV=${DD_ENV:-production}
       - DD_SERVICE=store-discounts
