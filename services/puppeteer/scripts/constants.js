@@ -17,9 +17,7 @@ const CHROME_ARGS = [
   '--disable-field-trial-config',
   '--disable-back-forward-cache',
   '--disable-ipc-flooding-protection',
-  '--max_old_space_size=256',
-  // Additional performance optimizations
-  '--blink-settings=imagesEnabled=false', // Block all images
+  // Additional performance optimizations (images are blocked by request interception)
   '--disable-remote-fonts', // Don't load web fonts
   '--disable-smooth-scrolling', // Reduce animation overhead
   '--disable-software-rasterizer',

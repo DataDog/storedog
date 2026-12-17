@@ -4,6 +4,7 @@
 const config = require('../config');
 const { setTimeout } = require('node:timers/promises');
 const BrowserPool = require('../browser/browserPool');
+const { getUsageMB, getEffectiveLimitMB } = require('./memory');
 const VipSession = require('../sessions/vipSession');
 const BrowsingSession = require('../sessions/browsingSession');
 const TaxonomySession = require('../sessions/taxonomySession');
@@ -60,6 +61,7 @@ class SessionManager {
   constructor() {
     this.Sessions = SessionManager.getSessionClasses();
     this.browserPool = new BrowserPool();
+    this.memoryLimitMB = getEffectiveLimitMB(config.safetyLimits.maxMemoryMB);
     this.sessionPromises = [];
     this.startTime = Date.now();
     this.currentMaxConcurrent = concurrencyLevels[0].maxConcurrent;
@@ -69,50 +71,13 @@ class SessionManager {
     console.log(`[🕺 SessionManager] ${message}`);
   }
 
-  getMemoryUsage = () => {
-    const memUsage = process.memoryUsage();
-    const memoryUsage = {
-      mb: Math.round(memUsage.heapUsed / 1024 / 1024),
-      gb: (memUsage.heapUsed / 1024 / 1024 / 1024).toFixed(2)
-    }
-    return memoryUsage;
-  };
-
-  getMemoryUsageDiff = (before, after) => {
-    return {
-      mb: before.mb - after.mb,
-      gb: (before.gb - after.gb)
-    }
-  }
-
-  // Force JavaScript garbage collection to free up memory
-  tryGarbageCollection = () => {
-    const isGlobalGcAvailable = global.gc !== undefined;
-    if (isGlobalGcAvailable) {
-      const memoryUsageBefore = this.getMemoryUsage();
-      global.gc();
-      const memoryUsageAfter = this.getMemoryUsage();
-      const memoryUsageDiff = this.getMemoryUsageDiff(memoryUsageBefore, memoryUsageAfter);
-      if (memoryUsageDiff.mb > 0) {
-      this.log(`🧠 Garbage collection freed up ${memoryUsageDiff.mb}MB (${memoryUsageDiff.gb}GB)`);
-      }
-    } else {
-      this.log('Garbage collection is not available');
-    }
-  };
-  
-  // Helper function to check if we're using too much memory.
-  // Returns true if memory is okay, false if we've exceeded the limit.
+  // Chrome runs in child processes, so we measure the whole container instead of the Node heap
   checkMemoryLimit() {
-    const memoryUsage = this.getMemoryUsage();
-    // Get current memory usage
-    // process.memoryUsage().heapUsed is the amount of JavaScript memory in use (in bytes)
-    // We divide by 1024 twice to convert bytes → KB → MB
-    if (memoryUsage.mb > config.safetyLimits.maxMemoryMB) {
-      this.log(`🚨 Memory limit exceeded: ${memoryUsage.mb}MB (${memoryUsage.gb}GB) > ${config.safetyLimits.maxMemoryMB}MB`);
+    const usedMB = getUsageMB();
+    if (usedMB > this.memoryLimitMB) {
+      this.log(`🚨 Memory limit exceeded: ${usedMB}MB > ${this.memoryLimitMB}MB`);
       return false;
     }
-    // this.log(`🧠 Memory is okay: ${memoryUsage.mb}MB < ${config.safetyLimits.maxMemoryMB}MB`);
     return true;
   };
 
@@ -154,25 +119,18 @@ class SessionManager {
         const Session = this.Sessions[randomIndex];
         const sessionId = sessionIdCounter++;
         const sessionPromise = (async () => {
-          let session;
-          let browser;
-          
+          let lease;
+
           try {
-            browser = await this.browserPool.getBrowser();
-            session = new Session(browser, sessionId);
+            lease = await this.browserPool.acquireContext();
+            const session = new Session(lease.context, sessionId);
             await session.run();
           } catch (error) {
             this.log(`Error creating session: ${error.message}`);
           } finally {
-            try {
-              if (browser) {
-                await this.browserPool.releaseBrowser(browser);
-              }
-            } catch (cleanupError) {
-              this.log(`Browser cleanup error: ${cleanupError.message}`);
+            if (lease) {
+              await this.browserPool.releaseContext(lease);
             }
-            
-            this.tryGarbageCollection();
           }
         })();
 
@@ -186,6 +144,7 @@ class SessionManager {
         if (maxLoops === 1) {
           await Promise.all(this.sessionPromises);
           this.log(`🔄 All sessions completed. Exiting...`);
+          await this.shutdown();
           process.exit(0);
         } else {
           await Promise.race(this.sessionPromises);
@@ -195,6 +154,10 @@ class SessionManager {
         await setTimeout(1000);
       }
     }
+  }
+
+  async shutdown() {
+    await this.browserPool.closeAll();
   }
 }
 

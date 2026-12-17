@@ -42,10 +42,10 @@ class BaseSession {
     return userInfo;
   }
 
-  constructor(browser, sessionId) {
+  constructor(context, sessionId) {
     this.sessionId = sessionId;
     this.sessionName = this.constructor.name;
-    this.browser = browser;
+    this.context = context;
     this.page = null;
     this.emoji = BaseSession.getRandomEmoji();
     this.device = BaseSession.getRandomDevice();
@@ -59,55 +59,13 @@ class BaseSession {
     }
   }
 
-  async verifyRumCookies() {
-    try {
-      const cookies = await this.page.cookies();
-      const rumAppIdCookie = cookies.find(c => c.name === 'rum_app_id');
-      const rumTokenCookie = cookies.find(c => c.name === 'rum_client_token');
-      
-      if (rumAppIdCookie && rumTokenCookie) {
-        this.log(`✅ RUM cookies set: App ID=${rumAppIdCookie.value}, Token=${rumTokenCookie.value.substring(0, 8)}...`);
-        
-        // Also check if RUM SDK initialized
-        const rumInitialized = await this.page.evaluate(() => {
-          return !!window.__DD_RUM_INITIALIZED__;
-        });
-        
-        if (rumInitialized) {
-          this.log('✅ RUM SDK initialized in browser');
-        } else {
-          this.log('⚠️  RUM SDK not yet initialized in browser');
-        }
-      } else {
-        this.log(`❌ RUM cookies NOT set! Found: ${cookies.map(c => c.name).join(', ')}`);
-      }
-    } catch (error) {
-      this.log(`Error checking RUM cookies: ${error.message}`);
-    }
-  }
-
   async setupPage(isVip = false) {
     // Create new page
-    this.page = await this.browser.newPage();
+    this.page = await this.context.newPage();
     
     const userInfo = BaseSession.getRandomUser(isVip);
     const stringifiedUserInfo = JSON.stringify(userInfo);
     this.log(`Setting user: ${stringifiedUserInfo}`);
-
-    // Set RUM configuration from environment variables
-    const rumAppId = process.env.RUM_APP_ID;
-    const rumClientToken = process.env.RUM_CLIENT_TOKEN;
-    
-    if (rumAppId && rumClientToken) {
-      this.log(`Setting RUM config via headers: App ID=${rumAppId}, Token=${rumClientToken.substring(0, 8)}...`);
-      // Set custom headers on all requests to nginx
-      await this.page.setExtraHTTPHeaders({
-        'X-RUM-App-ID': rumAppId,
-        'X-RUM-Client-Token': rumClientToken
-      });
-    } else {
-      this.log(`⚠️  WARNING: RUM credentials not set! App ID=${rumAppId}, Token=${rumClientToken ? 'set' : 'missing'}`);
-    }
 
     // Set localStorage BEFORE page loads - this runs before any page JavaScript
     // Only set if not already set (persists across navigations)
@@ -127,23 +85,12 @@ class BaseSession {
     // Set request interception for blocking resources if needed
     await this.page.setRequestInterception(true);
     this.page.on('request', (request) => {
-      const url = request.url();
       const resourceType = request.resourceType();
       
       // Block resource-heavy content types to reduce CPU/memory usage
       const blockedTypes = ['image', 'stylesheet', 'font', 'media'];
       if (blockedTypes.includes(resourceType)) {
         request.abort();
-        return;
-      }
-      
-      // Allow Next.js development files through
-      if (url.includes('_devPagesManifest.json') || 
-          url.includes('_next/static/') || 
-          url.includes('_next/webpack-hmr') ||
-          url.includes('_next/webpack-dev-middleware') ||
-          url.includes('__webpack_hmr')) {
-        request.continue();
         return;
       }
       
@@ -190,7 +137,7 @@ class BaseSession {
     throw new Error('Subclass must implement execute()');
   }
 
-  // Clean up the page (SessionManager handles browser cleanup)
+  // Clean up the page (SessionManager closes the browser context)
   async cleanup() {
     try {
       if (this.page && !this.page.isClosed()) {

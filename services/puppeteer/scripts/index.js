@@ -14,7 +14,27 @@ const SessionManager = require('./core/sessionManager');
 const config = require('./config');
 const { setTimeout } = require('node:timers/promises');
 
-const { storedogUrl, systemMemory, maxConcurrency, browserPoolSize, safetyLimits, debug, debugSessions, sessionTypes, startupDelay, loop } = config;
+const { storedogUrl, systemMemory, maxConcurrency, sessionsPerBrowser, safetyLimits, debug, debugSessions, sessionTypes, startupDelay, loop } = config;
+let sessionManager;
+
+const READINESS_POLL_INTERVAL_MS = 2000;
+
+// The old shell entrypoint waited for Storedog before generating traffic. Sessions started
+// while the frontend is still booting would only produce errors.
+async function waitForStoredog() {
+  console.log(`Waiting for Storedog at ${storedogUrl}`);
+  for (;;) {
+    try {
+      const response = await fetch(storedogUrl);
+      const body = await response.text();
+      if (response.ok && /storedog/i.test(body)) return;
+    } catch (error) {
+      // Storedog is not reachable yet
+    }
+    await setTimeout(READINESS_POLL_INTERVAL_MS);
+  }
+}
+
 // The main function that runs when the script starts.
 async function main() {
   console.log('🚀 Starting Puppeteer Traffic Generator');
@@ -23,7 +43,7 @@ async function main() {
     "storedogUrl": storedogUrl,
     "systemMemory": systemMemory,
     "maxConcurrency": maxConcurrency,
-    "browserPoolSize": browserPoolSize,
+    "sessionsPerBrowser": sessionsPerBrowser,
     "memoryThreshold": safetyLimits.memoryThreshold,
     "maxMemoryMB": safetyLimits.maxMemoryMB,
     "debug": debug,
@@ -36,7 +56,8 @@ async function main() {
   console.table(info);
   
   try {
-    const sessionManager = new SessionManager();
+    sessionManager = new SessionManager();
+    await waitForStoredog();
     console.log(`Waiting for ${startupDelay}ms before starting sessions...`);
     await setTimeout(startupDelay);
     await sessionManager.run();
@@ -47,18 +68,15 @@ async function main() {
   }
 }
 
-// These handlers respond to shutdown signals from Docker/Kubernetes/terminal.
-// SIGINT is sent when you press Ctrl+C
-process.on('SIGINT', () => {
+// Docker/Kubernetes send SIGTERM when stopping the container, and SIGINT is sent on Ctrl+C.
+// Close Chrome first so it does not leave orphaned processes behind.
+const shutdown = async () => {
   console.log('\n🛑 Shutting down gracefully...');
-  process.exit(0); // Exit cleanly with code 0 (success)
-});
-
-// SIGTERM is sent by Docker/Kubernetes when stopping the container
-process.on('SIGTERM', () => {
-  console.log('\n🛑 Shutting down gracefully...');
+  await sessionManager?.shutdown().catch(() => {});
   process.exit(0);
-});
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 
 // Only run main() if this file is being executed directly (not imported by another file)
 // require.main === module is true when running "node index.js"

@@ -9,8 +9,8 @@ const randomChance = (percentChance = 33) => {
 }
 
 class HomePageSession extends BaseSession {
-  constructor(browser, sessionId) {
-    super(browser, sessionId);
+  constructor(context, sessionId) {
+    super(context, sessionId);
   }
 
   async execute() {

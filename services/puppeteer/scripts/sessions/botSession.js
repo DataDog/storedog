@@ -4,8 +4,8 @@ const { setTimeout } = require('node:timers/promises');
 const BaseSession = require('./baseSession');
 
 class BotSession extends BaseSession {
-  constructor(browser, sessionId) {
-    super(browser, sessionId);
+  constructor(context, sessionId) {
+    super(context, sessionId);
   }
 
   async setupPage(isVip = false) {

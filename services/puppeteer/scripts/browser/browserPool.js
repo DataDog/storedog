@@ -1,6 +1,7 @@
-// This file manages a pool of Chrome browser instances.
-// Instead of creating a new browser for each session (which is slow and memory-intensive),
-// we create a pool of browsers that can be reused across sessions.
+// This file manages a pool of Chrome processes.
+// Every session runs in its own incognito-style browser context, which has isolated cookies,
+// localStorage, IndexedDB and cache. Datadog RUM therefore sees each session as a new user,
+// while several sessions can share one Chrome process.
 
 const puppeteer = require('puppeteer');
 const config = require('../config');
@@ -8,10 +9,9 @@ const { CHROME_ARGS } = require('../constants');
 const Browser = require('./browser');
 
 class BrowserPool {
-  constructor(poolSize = config.browserPoolSize) {
-    this.pool = [];
-    this.poolSize = poolSize;
-    this.chromeArgs = CHROME_ARGS;
+  constructor() {
+    this.browsers = [];
+    this.chromeArgs = [...CHROME_ARGS];
 
     if (!config.enableCache) {
       this.chromeArgs.push('--disable-web-security', '--disable-http-cache');
@@ -22,94 +22,70 @@ class BrowserPool {
     console.log(`[🌐 BrowserPool] ${message}`);
   }
 
-  async getBrowser() {
-    if (this.pool.length > 0) {
-      const browser = this.pool.pop();
-      const version = await browser.version();
-      this.log(`Browser ${browser.id} provided by BrowserPool: ${version}`);
-      return browser;
-    }
-    
-    this.log('No browsers available, creating a new one');
-    const browser = await puppeteer.launch({
+  async launchBrowser() {
+    const browser = new Browser(await puppeteer.launch({
       headless: true,
       args: this.chromeArgs,
       timeout: 15000
-    });
-
-    const newBrowser = new Browser(browser);
-    this.log(`New browser created: ${newBrowser.id}`);
-    return newBrowser;
+    }));
+    browser.browser.on('disconnected', () => this.removeBrowser(browser));
+    this.browsers.push(browser);
+    this.log(`New browser created: ${browser.id}`);
+    return browser;
   }
 
-  async clearBrowserContext(browser) {
-    try {
-      const pages = await browser.pages();
-      const page = pages[0];
-      if (!page) return;
-
-      const client = await page.createCDPSession();
-      await client.send('Network.clearBrowserCookies');
-      await client.send('Network.clearBrowserCache');
-      await client.send('Runtime.evaluate', {
-        expression: `
-          try {
-            localStorage.clear();
-            sessionStorage.clear();
-          } catch (e) {}
-          if (window.indexedDB) {
-            indexedDB.databases().then(dbs => {
-              dbs.forEach(db => indexedDB.deleteDatabase(db.name));
-            }).catch(() => {});
-          }
-        `
-      });
-      await client.detach();
-      this.log(`Browser context cleared for ${browser.id}`);
-    } catch (error) {
-      this.log(`Error clearing browser context: ${error.message}`);
-    }
+  removeBrowser(browser) {
+    this.browsers = this.browsers.filter(b => b !== browser);
   }
 
-  async releaseBrowser(browser) {
-    try {
-      if (browser.isConnected() && this.pool.length < this.poolSize) {
-        try {
-          const pages = await browser.pages();
-          for (const page of pages) {
-            if (page.url() !== 'about:blank') {
-              await page.close().catch(() => {});
-            }
-          }
-        } catch (pageCleanupError) {
-          this.log(`Error cleaning up pages: ${pageCleanupError.message}`);
-        }
+  findBrowserWithCapacity() {
+    const candidates = this.browsers.filter(browser =>
+      browser.isConnected() &&
+      browser.contextsCreated < config.maxContextsPerBrowser &&
+      browser.activeContexts < config.sessionsPerBrowser
+    );
+    return candidates.sort((a, b) => a.activeContexts - b.activeContexts)[0];
+  }
 
-        await this.clearBrowserContext(browser);
-        
-        this.pool.push(browser);
-        this.log(`Browser ${browser.id} returned to pool`);
-      } else {
-        await browser.close();
-        this.log(`Browser ${browser.id} closed`);
-      }
+  // Returns a fresh browser context. The browser is reserved before launching,
+  // so concurrent callers cannot overfill it.
+  async acquireContext() {
+    const browser = this.findBrowserWithCapacity() || await this.launchBrowser();
+    browser.activeContexts++;
+    browser.contextsCreated++;
+    try {
+      const context = await browser.createBrowserContext();
+      return { browser, context };
     } catch (error) {
-      this.log(`Error releasing browser: ${error.message}`);
+      browser.activeContexts--;
       throw error;
     }
   }
 
-  // Close all browsers in the pool. This is called when shutting down.
-  async closeAll() {
-    for (const browser of this.pool) {
-      try {
-        await browser.close();
-      } catch (error) {
-        this.log(`Error closing browser: ${error.message}`);
-      } 
+  async releaseContext({ browser, context }) {
+    try {
+      await context.close();
+    } catch (error) {
+      this.log(`Error closing context: ${error.message}`);
+    } finally {
+      browser.activeContexts--;
     }
+
+    const isRetired = browser.contextsCreated >= config.maxContextsPerBrowser;
+    if (browser.activeContexts === 0 && (isRetired || !browser.isConnected())) {
+      this.removeBrowser(browser);
+      await browser.close().catch(() => {});
+      this.log(`Browser ${browser.id} closed`);
+    }
+  }
+
+  async closeAll() {
+    const browsers = this.browsers;
+    this.browsers = [];
+    await Promise.all(browsers.map(browser =>
+      browser.close().catch(error => this.log(`Error closing browser: ${error.message}`))
+    ));
     this.log('All browsers closed');
-    this.pool = [];
   }
 }
 

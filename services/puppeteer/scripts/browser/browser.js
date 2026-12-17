@@ -1,4 +1,4 @@
-// Browser wrapper class - wraps Puppeteer browser instance with custom functionality
+// Browser wrapper class - wraps a Puppeteer browser (one Chrome process) and tracks its contexts
 
 let browserIdCounter = 1;
 
@@ -6,15 +6,12 @@ class Browser {
   constructor(puppeteerBrowser) {
     this.browser = puppeteerBrowser;
     this.id = browserIdCounter++;
+    this.activeContexts = 0;
+    this.contextsCreated = 0;
   }
 
-  // Delegate Puppeteer browser methods to the underlying instance
-  async newPage() {
-    return await this.browser.newPage();
-  }
-
-  async pages() {
-    return await this.browser.pages();
+  async createBrowserContext() {
+    return await this.browser.createBrowserContext();
   }
 
   async close() {
@@ -22,11 +19,7 @@ class Browser {
   }
 
   isConnected() {
-    return this.browser.isConnected();
-  }
-
-  async version() {
-    return await this.browser.version();
+    return this.browser.connected;
   }
 }
 

@@ -26,9 +26,9 @@ const config = {
   
   // Browser settings
   enableCache: process.env.PUPPETEER_ENABLE_CACHE === 'true',
-  browserPoolSize: parseInt(process.env.PUPPETEER_BROWSER_POOL_SIZE) || 
-                   Math.max(parseInt(process.env.PUPPETEER_MAX_CONCURRENT) || profile.maxConcurrency, 6),
-  
+  sessionsPerBrowser: parseInt(process.env.PUPPETEER_SESSIONS_PER_BROWSER) || 4,
+  maxContextsPerBrowser: parseInt(process.env.PUPPETEER_MAX_CONTEXTS_PER_BROWSER) || 50,
+
   // Session settings
   sessionDelay: 2000,
   timeout: parseInt(process.env.PUPPETEER_TIMEOUT) || 60000,

@@ -3,8 +3,8 @@ const { setTimeout } = require('node:timers/promises');
 const BaseSession = require('./baseSession');
 
 class VipSession extends BaseSession {
-  constructor(browser, sessionId) {
-    super(browser, sessionId);
+  constructor(context, sessionId) {
+    super(context, sessionId);
     this.isVip = true;
   }
 

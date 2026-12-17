@@ -7,8 +7,8 @@ A modular Puppeteer-based traffic generator for Storedog that simulates realisti
 ### Components
 
 - **SessionManager** (`core/SessionManager.js`) - Orchestrates session execution, manages concurrency, and handles browser pool
-- **BrowserPool** (`browser/BrowserPool.js`) - Manages reusable browser instances to save memory
-- **Browser** (`browser/Browser.js`) - Individual browser instance wrapper
+- **BrowserPool** (`browser/browserPool.js`) - Shares Chrome processes between sessions. Each session gets its own isolated browser context
+- **Browser** (`browser/browser.js`) - Wrapper for one Chrome process that tracks its contexts
 - **baseSession** (`sessions/baseSession.js`) - Base class providing common session functionality (setup, logging, cleanup)
 - **Session Classes** - Specific session types (browsingSession, taxonomySession, etc.)
 - **Session Actions** (`sessions/sessionActions.js`) - Reusable actions for product selection, cart operations, and checkout
@@ -63,10 +63,12 @@ A modular Puppeteer-based traffic generator for Storedog that simulates realisti
   - Can be overridden to any value (no longer capped by profile limits)
   - Use profile defaults for optimal performance, or set custom values as needed
 
-- **`PUPPETEER_BROWSER_POOL_SIZE`** - Number of browser instances to keep in pool
-  - Default: Auto-calculated from memory profile or `PUPPETEER_MAX_CONCURRENT` (minimum 6)
-  - Can be overridden to any value as needed
-  - Example: `20`
+- **`PUPPETEER_SESSIONS_PER_BROWSER`** - Maximum concurrent sessions in one Chrome process
+  - Default: `4`
+  - Each session runs in its own browser context, so Datadog RUM still sees a unique user per session
+
+- **`PUPPETEER_MAX_CONTEXTS_PER_BROWSER`** - Sessions a Chrome process serves before it is replaced
+  - Default: `50`
 
 - **`PUPPETEER_STARTUP_DELAY`** - Delay in milliseconds before starting sessions
   - Default: `10000` (10 seconds)
@@ -116,7 +118,7 @@ PUPPETEER_STARTUP_DELAY=1000
 PUPPETEER_RAMP_INTERVAL=500
 PUPPETEER_MAX_CONCURRENT=5
 PUPPETEER_ENABLE_CACHE=false
-PUPPETEER_BROWSER_POOL_SIZE=3
+PUPPETEER_SESSIONS_PER_BROWSER=3
 PUPPETEER_SESSION_TYPES=browsing,frustration
 ```
 
@@ -125,7 +127,7 @@ Then run:
 ```bash
 npm start
 # or
-node --expose-gc ./scripts/index.js
+node ./scripts/index.js
 ```
 
 ### Basic Usage (Docker Compose)

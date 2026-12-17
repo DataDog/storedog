@@ -8,8 +8,8 @@ const randomChance = (percentChance = 33) => {
 }
 
 class TaxonomySession extends BaseSession {
-  constructor(browser, sessionId) {
-    super(browser, sessionId);
+  constructor(context, sessionId) {
+    super(context, sessionId);
   }
 
   async execute() {
