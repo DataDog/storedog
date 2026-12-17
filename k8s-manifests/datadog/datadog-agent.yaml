@@ -5,7 +5,7 @@ metadata:
 spec:
   global:
     clusterName: storedog-k8s
-    site: datadoghq.com
+    site: ${DD_SITE}
     kubelet:
       tlsVerify: false
     credentials:
