@@ -44,8 +44,8 @@ When a user asks to run Storedog on Kubernetes, walk them through these steps in
 
 **2. Collect inputs.** Ask the user to export these in their shell. Never echo secret values or write them to files.
 - Secrets: `DD_API_KEY`, `DD_APP_KEY`, `DD_APPLICATION_ID`, `DD_CLIENT_TOKEN` (RUM). `datadog-secret` must contain an `app-key`, but it's only used by the Cluster Agent's External Metrics Server, which isn't enabled. Guide the user to create a service-account-owned application key scoped to `timeseries_query` only (see "Create the Datadog application key" in `k8s-manifests/README.md`), never an unscoped key with all their permissions. If `pup` is installed, offer to run the README's `pup` steps for them. `pup auth login` opens a browser, so the user runs that step themselves.
-- Images: `REGISTRY_URL` and `SD_TAG`. The default recommendation is the published images, `REGISTRY_URL=ghcr.io/datadog/storedog`. Only `latest` is multi-arch (amd64/arm64); release tags such as `1.5.2` are **amd64-only**. On arm64 nodes (Apple Silicon with Rancher Desktop, kind, minikube…), use `SD_TAG=latest`; release images run under emulation there and the frontend's `next build` segfaults (`qemu: uncaught target signal 11`). On amd64, a release tag (`git tag --sort=-v:refname | grep -E '^[0-9]'`) is fine. Check with `docker buildx imagetools inspect ghcr.io/datadog/storedog/frontend:$SD_TAG`. Build into a local registry (`localhost:5000`, see the README) only when testing local code changes.
-- Datadog site: `datadog/datadog-agent.yaml` hardcodes `site: datadoghq.com`, and the frontend deployment doesn't set `NEXT_PUBLIC_DD_SITE` (RUM defaults to US1). For any other site (EU, US3, US5, AP1…), set `DD_SITE` and apply both overrides in steps 3 and 5.
+- Images: `REGISTRY_URL` and `SD_TAG`. The default recommendation is the published images, `REGISTRY_URL=ghcr.io/datadog/storedog`. `latest` and release tags from `1.6.0` on are multi-arch (amd64/arm64). Older release tags (`1.5.2` and earlier) are **amd64-only**: on arm64 nodes (Apple Silicon with Rancher Desktop, kind, minikube…) they run under emulation and the frontend's `next build` segfaults (`qemu: uncaught target signal 11`), so use `1.6.0` or later, or `latest`. Pick a release tag with `git tag --sort=-v:refname | grep -E '^[0-9]'`. Check with `docker buildx imagetools inspect ghcr.io/datadog/storedog/frontend:$SD_TAG`. Build into a local registry (`localhost:5000`, see the README) only when testing local code changes.
+- Datadog site: `DD_SITE` sets the site for both the Datadog Agent (`datadog/datadog-agent.yaml`) and RUM (`NEXT_PUBLIC_DD_SITE`). Export it before running `envsubst`. If it's unset, the Agent and RUM fall back to US1 (`datadoghq.com`). For any other site (EU, US3, US5, AP1…), export `DD_SITE` explicitly.
 - Versions/env: `DD_ENV` (e.g. `storedog-k8s`), `DD_VERSION_ADS`, `DD_VERSION_BACKEND`, `DD_VERSION_DISCOUNTS`, `DD_VERSION_NGINX`, `NEXT_PUBLIC_DD_VERSION_FRONTEND`.
 - `ENABLE_SSL`: must be exported explicitly. Use `false` on any cluster without Instruqt/GCP instance metadata (kind, minikube, most laptops). With `true`, the proxy downloads its certificate from that metadata and crash-loops without it.
 - Before applying anything, verify that every variable is non-empty (e.g. `grep -rho '\${[A-Z_]*}' k8s-manifests | sort -u` lists them all). `envsubst` silently replaces unset variables with empty strings, so mistakes show up later as broken pods, not as errors.
@@ -56,7 +56,6 @@ helm repo add datadog https://helm.datadoghq.com && helm repo update
 helm install datadog-operator datadog/datadog-operator
 kubectl create secret generic datadog-secret --from-literal api-key="$DD_API_KEY" --from-literal app-key="$DD_APP_KEY"
 envsubst < k8s-manifests/datadog/datadog-agent.yaml | kubectl apply -f -
-# Non-US1 site instead: ... | sed "s/site: datadoghq.com/site: $DD_SITE/" | kubectl apply -f -
 ```
 
 **4. Storage (only if needed).** Run `kubectl get storageclass` first. If the cluster already has a default StorageClass (kind, minikube and cloud clusters do), **skip** `k8s-manifests/cluster-setup/`. It defines a default class named `standard`, which clashes with minikube's existing `standard`. On bare clusters without one, run `kubectl apply -R -f k8s-manifests/cluster-setup/`.
@@ -69,20 +68,18 @@ kubectl create secret generic datadog-secret -n storedog \
 for f in k8s-manifests/storedog-app/*/*.yaml; do envsubst < "$f" | kubectl apply -n storedog -f -; done
 kubectl create namespace fake-traffic
 envsubst < k8s-manifests/fake-traffic/puppeteer.yaml | kubectl apply -f -
-# Non-US1 site only:
-kubectl -n storedog set env deployment/frontend NEXT_PUBLIC_DD_SITE="$DD_SITE"
 ```
-`service-proxy` runs with `hostNetwork` on ports 80/443. On k3s-based clusters with the bundled Traefik (Rancher Desktop, k3s, k3d), Traefik already holds those ports and the pod stays `Pending` ("didn't have free ports"). Either disable Traefik (Rancher Desktop: Preferences > Kubernetes > uncheck Traefik), or turn off host networking on the deployment and use port-forward:
+`service-proxy` publishes port 443 on its node with `hostPort`. On k3s-based clusters with the bundled Traefik (Rancher Desktop, k3s, k3d), Traefik already holds port 443 and the pod stays `Pending` ("didn't have free ports"). Either disable Traefik (Rancher Desktop: Preferences > Kubernetes > uncheck Traefik), or remove the host port and use port-forward:
 ```sh
 kubectl -n storedog patch deployment service-proxy --type=json \
-  -p '[{"op":"replace","path":"/spec/template/spec/hostNetwork","value":false}]'
+  -p '[{"op":"remove","path":"/spec/template/spec/containers/0/ports/1/hostPort"}]'
 ```
 Puppeteer targets `service-proxy.storedog.svc.cluster.local`. If the user picked another namespace, update `STOREDOG_URL` in `puppeteer.yaml` and the `-n` flags.
 
 **6. Verify.**
 - `kubectl get pods -n storedog -w` until everything is `Running`, and `kubectl get pvc -n storedog` shows `Bound`. Backend and worker wait on postgres/redis, so early restarts are normal for a minute or two.
-- For `CrashLoopBackOff`, run `kubectl logs <pod> -n storedog --previous`. Common causes: `service-proxy` with `ENABLE_SSL=true` and no certificate; an empty image tag from an unset `SD_TAG`/`REGISTRY_URL`; amd64-only release images on an arm64 node (frontend segfaults under qemu); PVCs stuck `Pending` (no default StorageClass). Pods `Evicted`/`Pending` with untolerated taints point to node `DiskPressure`; after freeing disk, delete the failed pods (`kubectl delete pods -n storedog --field-selector=status.phase=Failed`).
-- Open the app. `service-proxy` uses `hostNetwork` on port 80 of its node (Instruqt/VMs: use the node IP). On kind/minikube/Docker Desktop/Rancher Desktop (or after patching off `hostNetwork`), use `kubectl port-forward -n storedog svc/service-proxy 8080:80` and open `http://localhost:8080`.
+- For `CrashLoopBackOff`, run `kubectl logs <pod> -n storedog --previous`. Common causes: `service-proxy` with `ENABLE_SSL=true` and no certificate; an empty image tag from an unset `SD_TAG`/`REGISTRY_URL`; a release image older than `1.6.0` (amd64-only) on an arm64 node (frontend segfaults under qemu); PVCs stuck `Pending` (no default StorageClass). Pods `Evicted`/`Pending` with untolerated taints point to node `DiskPressure`; after freeing disk, delete the failed pods (`kubectl delete pods -n storedog --field-selector=status.phase=Failed`).
+- Open the app. `service-proxy` publishes only port 443 on its node (Instruqt/VMs: open `https://<node-ip>`). On kind/minikube/Docker Desktop/Rancher Desktop (or after removing the host port), use `kubectl port-forward -n storedog svc/service-proxy 8080:80` and open `http://localhost:8080`.
 - In Datadog, confirm that APM services (`store-frontend-api`, `store-backend`, `store-worker`, `store-ads`, `store-discounts`, `service-proxy`) and RUM sessions for `store-frontend` (from Puppeteer) appear under `env:$DD_ENV` within a few minutes.
 
 **Iterating / teardown.** To reapply one manifest: `envsubst < k8s-manifests/storedog-app/deployments/<svc>.yaml | kubectl apply -n storedog -f -`. To restart a service: `kubectl rollout restart deployment -n storedog <svc>`. To reset everything: `kubectl delete namespace storedog fake-traffic` (cluster components and the operator can stay).

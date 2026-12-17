@@ -50,7 +50,7 @@ kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=false -n storedog
 kubectl set env deploy/backend DISABLE_ADMIN_LOGIN=true -n storedog
 ```
 
-This setting requires a backend image built with the `disable_admin_login.rb` initializer (Storedog 1.5.3 or later).
+This setting requires a backend image built with the `disable_admin_login.rb` initializer (Storedog 1.6.0 or later).
 
 ## Cluster Prerequisites
 
@@ -69,11 +69,11 @@ The cluster's CNI must support `hostPort` (Flannel, Calico, Cilium, and k3s do).
 On k3s-based local clusters that bundle Traefik (Rancher Desktop, k3s, k3d), Traefik already holds ports 80 and 443. The `service-proxy` pod then stays `Pending` with `didn't have free ports for the requested pod ports`. You have two options:
 
 - Disable Traefik. In Rancher Desktop, go to **Preferences** > **Kubernetes** and clear **Enable Traefik**.
-- Or turn off host networking on the deployment and reach the app with a port-forward:
+- Or remove the host port from the deployment and reach the app with a port-forward:
 
   ```bash
   kubectl -n storedog patch deployment service-proxy --type=json \
-    -p '[{"op":"replace","path":"/spec/template/spec/hostNetwork","value":false}]'
+    -p '[{"op":"remove","path":"/spec/template/spec/containers/0/ports/1/hostPort"}]'
   kubectl port-forward -n storedog svc/service-proxy 8080:80   # then open http://localhost:8080
   ```
 
@@ -175,11 +175,11 @@ export SD_TAG=latest
 
 ```bash
 export REGISTRY_URL="ghcr.io/datadog/storedog"
-export SD_TAG=1.5.2
+export SD_TAG=1.6.0
 ```
 
 > [!IMPORTANT]
-> Release tags such as `1.5.2` are published for **amd64 only**. Only `latest` is multi-arch (amd64 and arm64). On arm64 nodes, such as Apple Silicon Macs running Rancher Desktop, kind or minikube, use `export SD_TAG=latest`. Otherwise the images run under emulation, and the frontend crashes during `next build` with `qemu: uncaught target signal 11 (Segmentation fault)`. To check an image's platforms:
+> `latest` and release tags from `1.6.0` on are multi-arch (amd64 and arm64). Older release tags, such as `1.5.2`, are **amd64 only**. On arm64 nodes, such as Apple Silicon Macs running Rancher Desktop, kind or minikube, use `1.6.0` or later, or `latest`. Otherwise the images run under emulation, and the frontend crashes during `next build` with `qemu: uncaught target signal 11 (Segmentation fault)`. To check an image's platforms:
 >
 > ```bash
 > docker buildx imagetools inspect ghcr.io/datadog/storedog/frontend:${SD_TAG}
@@ -311,11 +311,11 @@ envsubst < k8s-manifests/datadog/datadog-agent.yaml | kubectl apply -f -
 ```
 
 > [!IMPORTANT]
-> The manifest sets `site: datadoghq.com` (US1). If your org is on another [Datadog site](https://docs.datadoghq.com/getting_started/site/), such as `datadoghq.eu`, replace the site when you apply it. Also set the frontend's RUM site after deploying Storedog (see [Non-US1 Datadog sites](#non-us1-datadog-sites)):
+> The manifest reads the site from `DD_SITE`, and the Agent and RUM use US1 (`datadoghq.com`) when it's unset. If your org is on another [Datadog site](https://docs.datadoghq.com/getting_started/site/), such as `datadoghq.eu`, export `DD_SITE` before you run `envsubst` here and when you deploy Storedog (see [Non-US1 Datadog sites](#non-us1-datadog-sites)):
 >
 > ```bash
 > export DD_SITE=datadoghq.eu
-> envsubst < k8s-manifests/datadog/datadog-agent.yaml | sed "s/site: datadoghq.com/site: ${DD_SITE}/" | kubectl apply -f -
+> envsubst < k8s-manifests/datadog/datadog-agent.yaml | kubectl apply -f -
 > ```
 
 ### Deploy Cluster Setup and Storedog
@@ -400,14 +400,13 @@ envsubst < k8s-manifests/fake-traffic/puppeteer.yaml | kubectl apply -f -
 
 ## Non-US1 Datadog sites
 
-The manifests default to US1 (`datadoghq.com`). For another site, such as `datadoghq.eu`:
+The manifests default to US1 (`datadoghq.com`). For another site, such as `datadoghq.eu`, export `DD_SITE` before you run `envsubst`. The Datadog Agent (`datadog/datadog-agent.yaml`) and the frontend's RUM (`NEXT_PUBLIC_DD_SITE`, through the `storedog-config` ConfigMap) both read it:
 
-1. Apply the Datadog Agent with the site replaced, as shown in [Deploy the Datadog Operator](#deploy-the-datadog-operator).
-2. Set the frontend's RUM site. The frontend deployment doesn't set `NEXT_PUBLIC_DD_SITE`, so RUM data otherwise goes to US1:
+```bash
+export DD_SITE=datadoghq.eu
+```
 
-   ```bash
-   kubectl -n storedog set env deployment/frontend NEXT_PUBLIC_DD_SITE=${DD_SITE}
-   ```
+Then apply the Datadog Agent and Storedog manifests as described in [Deploy the Datadog Operator](#deploy-the-datadog-operator) and [Set environment variables for Storedog](#set-environment-variables-for-storedog).
 
 ## Troubleshooting
 

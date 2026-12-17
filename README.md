@@ -506,7 +506,7 @@ Setup scripts generate a random Postgres password. See [Setup script guidance (D
 
 ### Image version requirement
 
-The nginx changes and the backend settings above are part of the container images. They need Storedog 1.5.3 or later. Earlier images ignore `DISABLE_ADMIN_LOGIN` and use the old defaults.
+The nginx changes and the backend settings above are part of the container images. They need Storedog 1.6.0 or later. Earlier images ignore `DISABLE_ADMIN_LOGIN` and use the old defaults.
 
 ## Image publication
 
