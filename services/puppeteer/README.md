@@ -87,7 +87,7 @@ A modular Puppeteer-based traffic generator for Storedog that simulates realisti
   - Set to `true` to see individual session actions
 
 - **`PUPPETEER_LOOP`** - Control loop behavior
-  - Default: `forever`
+  - Default: `infinite`
   - Set to `single` to run only 1 iteration (useful for testing)
 
 - **`PUPPETEER_ENABLE_CACHE`** - Enable browser cache
@@ -99,8 +99,6 @@ A modular Puppeteer-based traffic generator for Storedog that simulates realisti
 - **`PUPPETEER_TIMEOUT`** - Browser launch timeout (handled by base Puppeteer image)
   - Default: `30000` (30 seconds)
 
-- **`SKIP_SESSION_CLOSE`** - Not currently used
-  - Default: `false`
 
 ## Usage
 

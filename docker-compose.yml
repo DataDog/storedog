@@ -216,6 +216,10 @@ services:
     environment:
       - STOREDOG_URL=${STOREDOG_URL:-http://service-proxy:80}
       - PUPPETEER_TIMEOUT=${PUPPETEER_TIMEOUT:-30000}
+      - PUPPETEER_LOOP=${PUPPETEER_LOOP:-infinite}
+      - PUPPETEER_MAX_CONCURRENT=${PUPPETEER_MAX_CONCURRENT:-4}
+      - PUPPETEER_SESSION_TYPES=${PUPPETEER_SESSION_TYPES:-browsing,vip,frustration,homepage,short,taxonomy}
+      - PUPPETEER_DEBUG=${PUPPETEER_DEBUG:-false}
     networks:
       - storedog-network
     depends_on:

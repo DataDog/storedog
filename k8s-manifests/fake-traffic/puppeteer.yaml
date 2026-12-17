@@ -26,15 +26,15 @@ spec:
               value: "http://service-proxy.storedog.svc.cluster.local"
             - name: PUPPETEER_TIMEOUT
               value: "30000"
-            - name: SKIP_SESSION_CLOSE
-              value: "false"
+            - name: PUPPETEER_MAX_CONCURRENT
+              value: "4"
           resources:
             requests:
-              memory: "1Gi"
-              cpu: "250m"
-            limits:
               memory: "2Gi"
               cpu: "500m"
+            limits:
+              memory: "4Gi"
+              cpu: "1"
           securityContext:
             capabilities:
               add:

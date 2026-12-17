@@ -21,7 +21,7 @@ WORKDIR /home/pptruser
 
 # Copy package files and install dependencies
 COPY --chown=pptruser:pptruser package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 
 # Copy all application files
 COPY --chown=pptruser:pptruser . .
