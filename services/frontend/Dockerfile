@@ -1,15 +1,12 @@
-FROM node:24 AS builder
+FROM node:24 AS base
 
-# install wait-for-it
-RUN apt-get update && apt-get install -y wait-for-it
-
-# install datadog-ci 
+# install datadog-ci
 RUN npm install -g @datadog/datadog-ci
 
 ARG DD_GIT_REPOSITORY_URL
 ARG DD_GIT_COMMIT_SHA
 
-# Set default environment variables
+# Defaults for the NEXT_PUBLIC_* routes. Override them with environment variables at runtime.
 ENV NEXT_TELEMETRY_DISABLED=1 \
   NEXT_PUBLIC_ADS_ROUTE=/services/ads \
   NEXT_PUBLIC_DISCOUNTS_ROUTE=/services/discounts \
@@ -24,6 +21,21 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
 
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm ci
+
+# Development: source is bind-mounted by docker-compose.dev.yml and Next.js hot reloads
+FROM base AS development
 COPY . .
 EXPOSE 3000
+CMD ["npm", "run", "dev"]
+
+# Production: build once at image build time. docker-entrypoint.sh injects the
+# runtime configuration (RUM credentials, routes) when the container starts.
+FROM base AS production
+COPY . .
+RUN ./runtime-env.sh build && \
+  mkdir -p .runtime-env && \
+  cp featureFlags.config.json .runtime-env/featureFlags.config.json
+EXPOSE 3000
+ENTRYPOINT ["./docker-entrypoint.sh"]
+CMD ["npm", "run", "start"]
