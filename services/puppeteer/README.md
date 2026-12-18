@@ -2,6 +2,13 @@
 
 A modular Puppeteer-based traffic generator for Storedog that simulates realistic user sessions for RUM data generation.
 
+## Platform support
+
+The `puppeteer` image is **`linux/amd64` only**. Its base image, `ghcr.io/puppeteer/puppeteer`, has no arm64 build, because Chrome for Testing has no Linux arm64 build. All other Storedog images are multi-arch.
+
+- Docker Compose on Apple Silicon or another arm64 host: `docker-compose.yml` sets `platform: linux/amd64`, so Docker runs the container under emulation (Rosetta or QEMU). Chrome starts slower under emulation, so use a lower `PUPPETEER_MAX_CONCURRENT` if sessions time out.
+- Kubernetes on arm64 nodes (Rancher Desktop, kind or minikube on Apple Silicon): the pod needs emulation (`qemu-user-static` and `binfmt_misc`), or it fails with `exec format error`. Run the traffic generator on an amd64 node, or skip it.
+
 ## Architecture
 
 ### Components

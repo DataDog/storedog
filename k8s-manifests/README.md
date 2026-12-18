@@ -188,6 +188,8 @@ export SD_TAG=1.6.0
 > ```bash
 > docker buildx imagetools inspect ghcr.io/datadog/storedog/frontend:${SD_TAG}
 > ```
+>
+> The `puppeteer` image is **amd64 only** in every release, because its base image has no arm64 build. On arm64 nodes, the `fake-traffic` pod fails with `exec format error` unless the node has emulation (`qemu-user-static` and `binfmt_misc`). Run it on an amd64 node, or skip `fake-traffic`.
 
 ### Set environment variables for Storedog
 
