@@ -104,7 +104,7 @@ See the [Environment Variables](#environment-variables) section below for more d
    ```
 
 > [!NOTE]
-> By default, the frontend service runs in development mode when using `docker compose -f docker-compose.dev.yml up -d`. If you want to run it in production, you can set the `FRONTEND_COMMAND` environment variable to `npm run prod`. This can be done either in the compose file, on the host, or in the `.env` file.
+> `docker-compose.dev.yml` builds the frontend from the `development` target of its `Dockerfile` and runs `npm run dev` with hot reload. The published image (`docker-compose.yml`) uses the `production` target, which runs `next build` while the image builds. To try the production frontend from your local source, run `make frontend-prod` and then `make up ENV=dev-frontend-prod`.
 
 ## Environment Variables
 
@@ -119,10 +119,7 @@ These variables must be set for core functionality with Datadog, but will not af
 
 ### Frontend Service Variables
 
-- `FRONTEND_COMMAND`: Command to run the frontend service (default: `npm run dev`)
-
-> [!IMPORTANT]
-> This variable is set on the host or in the `.env` file. It is not set in the Docker Compose file, as `command` attribute values in compose files cannot reference variable definitions directly set in the `environment` attribute.
+The production frontend image reads these variables when the container starts. It builds once with placeholders and `docker-entrypoint.sh` replaces them with the values below, so one image works in any environment. See [`services/frontend/README.md`](./services/frontend/README.md#runtime-configuration).
 
 - `NEXT_PUBLIC_ADS_ROUTE`: Route to the ads service (default: `/services/ads`)
 - `NEXT_PUBLIC_DISCOUNTS_ROUTE`: Route to the discounts service (default: `/services/discounts`)
@@ -516,6 +513,8 @@ The nginx changes and the backend settings above are part of the container image
 ## Image publication
 
 Images are stored in GHCR. On PR merges, only the affected services will be pushed to GHCR, using the `latest` tag. For example, if you only made changes to the `backend` service, then only the `backend` Github workflow will trigger and publish `ghcr.io/datadog/storedog/backend:latest`. 
+
+All images are multi-arch (`linux/amd64` and `linux/arm64`) except `puppeteer`, which is `linux/amd64` only. Its base image, `ghcr.io/puppeteer/puppeteer`, has no arm64 build because Chrome for Testing has no Linux arm64 build. On Apple Silicon and other arm64 hosts, Docker runs it under emulation, which is why `docker-compose.yml` sets `platform: linux/amd64` for it. On arm64 Kubernetes nodes, the `puppeteer` pod needs emulation (`qemu-user-static` and `binfmt_misc`) to run.
 
 Separately, we tag and publish *all* images when a new release is created with the corresponding release tag e.g. `ghcr.io/datadog/storedog/backend:1.0.1`. New releases are made on an ad-hoc basis, depending on the recent features that are added.
 
