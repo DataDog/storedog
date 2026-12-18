@@ -20,6 +20,7 @@ docker compose -f docker-compose.dev.yml up -d --build <service>   # rebuild one
 make help                            # list all Makefile targets (up, down, build, clean, backup-db, ...)
 ```
 
+- Compose services use healthchecks (frontend, backend, discounts, redis) with `depends_on: condition: service_healthy`. Don't reintroduce `wait-for-it` or a frontend `command` override. The frontend image's entrypoint handles startup.
 - `docker-compose.dev.yml` builds from `./services/*`, bind-mounts frontend and backend source (frontend runs `npm run dev` with hot reload), and sets `DD_ENV=development`.
 - `docker-compose.yml` pulls prebuilt `ghcr.io/datadog/storedog/*` images (`STOREDOG_IMAGE_VERSION`, default `latest`) and is what the labs use. It deliberately sets fewer env vars and relies on in-image defaults. Keep that in mind before adding required env vars.
 - `ENABLE_SSL` defaults to `true`. The proxy then needs a certificate (Instruqt-provisioned or mounted) and fails to start without one. Port 80 is not published to the host by default.
@@ -91,6 +92,7 @@ There is no repo-wide test runner or CI test stage. CI (`.github/workflows/<serv
 - Frontend: `cd services/frontend && npm run lint` (`next lint`), `npm run prettier-fix`, `npm run build`
 - Discounts: `cd services/discounts && python -m unittest test.py` (single test: `python -m unittest test.TestWordsFunctions.test_get_random`)
 - Ads (Java): `gradle clean build` runs inside the Dockerfile build. Tests use H2 in-memory, so `docker compose -f docker-compose.dev.yml build ads` exercises them.
+- Compose transform scripts: `cd scripts && python3 -m unittest test_transform_compose test_transform_compose_frontend`. `make prepare-release` uses them to generate `docker-compose.generated.yml` for comparison with `docker-compose.yml`, which stays hand-maintained.
 - Backend: RSpec scaffolding exists in `services/backend/spec`, but it has essentially no specs.
 
 ## Architecture
