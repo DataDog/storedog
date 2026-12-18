@@ -23,13 +23,20 @@ const READINESS_POLL_INTERVAL_MS = 2000;
 // while the frontend is still booting would only produce errors.
 async function waitForStoredog() {
   console.log(`Waiting for Storedog at ${storedogUrl}`);
+  const startedAt = Date.now();
   for (;;) {
+    let reason;
     try {
       const response = await fetch(storedogUrl);
       const body = await response.text();
       if (response.ok && /storedog/i.test(body)) return;
+      reason = response.ok ? 'response is not the Storedog page yet' : `HTTP ${response.status}`;
     } catch (error) {
-      // Storedog is not reachable yet
+      reason = error.cause?.code || error.message;
+    }
+    if (debug) {
+      const elapsedSeconds = Math.round((Date.now() - startedAt) / 1000);
+      console.log(`[debug] Storedog not ready after ${elapsedSeconds}s: ${reason}`);
     }
     await setTimeout(READINESS_POLL_INTERVAL_MS);
   }

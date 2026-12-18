@@ -22,15 +22,20 @@ class BrowserPool {
     console.log(`[🌐 BrowserPool] ${message}`);
   }
 
-  async launchBrowser() {
-    const browser = new Browser(await puppeteer.launch({
+  // Registers the browser before Chrome has finished launching, so concurrent callers
+  // find it and share it instead of each launching their own.
+  launchBrowser() {
+    const browser = new Browser(puppeteer.launch({
       headless: true,
       args: this.chromeArgs,
       timeout: 15000
     }));
-    browser.browser.on('disconnected', () => this.removeBrowser(browser));
+    browser.onDisconnected(() => this.removeBrowser(browser));
     this.browsers.push(browser);
-    this.log(`New browser created: ${browser.id}`);
+    browser.ready.then(
+      () => this.log(`New browser created: ${browser.id}`),
+      () => this.removeBrowser(browser)
+    );
     return browser;
   }
 
@@ -47,10 +52,10 @@ class BrowserPool {
     return candidates.sort((a, b) => a.activeContexts - b.activeContexts)[0];
   }
 
-  // Returns a fresh browser context. The browser is reserved before launching,
-  // so concurrent callers cannot overfill it.
+  // Returns a fresh browser context. The capacity is reserved synchronously, before the first
+  // await, so concurrent callers cannot overfill a browser or launch extra ones.
   async acquireContext() {
-    const browser = this.findBrowserWithCapacity() || await this.launchBrowser();
+    const browser = this.findBrowserWithCapacity() || this.launchBrowser();
     browser.activeContexts++;
     browser.contextsCreated++;
     try {

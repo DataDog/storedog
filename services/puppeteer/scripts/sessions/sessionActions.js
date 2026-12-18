@@ -259,9 +259,8 @@ const tryToSelectLearningBitsRelatedProduct = async (session) => {
 // =============================================================================
 
 const goToHomePage = async (session) => {    
-  const storedogUrl = config.storedogUrl;
-  // const urlWithUtm = Math.random() > 0.5 ? setUtmParams(config.storedogUrl) : config.storedogUrl;
-  await session.page.goto(storedogUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
+  const urlWithUtm = Math.random() > 0.5 ? setUtmParams(config.storedogUrl) : config.storedogUrl;
+  await session.page.goto(urlWithUtm, { waitUntil: 'domcontentloaded', timeout: 15000 });
   const pageTitle = await session.page.title();
   session.log(`"${pageTitle}" loaded`);
 };
@@ -752,7 +751,6 @@ const generateRageClicks = async (session) => {
     }
   } catch (error) {
     session.log(`Rage clicks generation failed: ${error.message}`);
-    console.log(await session.page.content());
   }
 };
 
