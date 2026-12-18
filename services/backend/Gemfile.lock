@@ -167,14 +167,14 @@ GEM
       activerecord (>= 5.a)
       database_cleaner-core (~> 2.0.0)
     database_cleaner-core (2.0.1)
-    datadog (2.42.0)
+    datadog (2.50.0)
       cgi
-      datadog-ruby_core_source (~> 3.5, >= 3.5.5)
-      libdatadog (~> 40.0.0.2.0)
-      libddwaf (~> 1.30.0.0.0)
+      datadog-ruby_core_source (~> 3.5, >= 3.5.8)
+      libdatadog (~> 52.0.0.0.0)
+      libddwaf (~> 2.0.1.1.0)
       logger
       msgpack
-    datadog-ruby_core_source (3.5.5)
+    datadog-ruby_core_source (3.5.8)
     date (3.4.1)
     devise (4.8.1)
       bcrypt (~> 3.0)
@@ -293,11 +293,11 @@ GEM
       addressable (~> 2.7)
     letter_opener (1.7.0)
       launchy (~> 2.2)
-    libdatadog (40.0.0.2.0-aarch64-linux)
-    libdatadog (40.0.0.2.0-x86_64-linux)
-    libddwaf (1.30.0.0.2-aarch64-linux)
+    libdatadog (52.0.0.0.0-aarch64-linux)
+    libdatadog (52.0.0.0.0-x86_64-linux)
+    libddwaf (2.0.1.1.0-aarch64-linux)
       ffi (~> 1.0)
-    libddwaf (1.30.0.0.2-x86_64-linux)
+    libddwaf (2.0.1.1.0-x86_64-linux)
       ffi (~> 1.0)
     listen (3.7.1)
       rb-fsevent (~> 0.10, >= 0.10.3)
@@ -323,7 +323,7 @@ GEM
       money (~> 6.12)
     money (6.16.0)
       i18n (>= 0.6.4, <= 2)
-    msgpack (1.8.5)
+    msgpack (1.8.7)
     multi_json (1.15.0)
     multipart-post (2.1.1)
     net-imap (0.5.9)
@@ -694,7 +694,7 @@ DEPENDENCIES
   aws-sdk-s3
   bootsnap
   dalli
-  datadog (~> 2.42.0)
+  datadog (~> 2.50.0)
   dogstatsd-ruby (~> 5.7.1)
   dotenv-rails (~> 2.1, >= 2.1.1)
   font_assets
