@@ -202,7 +202,10 @@ Puppeteer service configuration:
   > There is no need for a port in the URL, as the nginx service is configured to listen on port 80.
 
 - `PUPPETEER_TIMEOUT`: Sets max timeout for Puppeteer, in case the session is unresponsive
-- `SKIP_SESSION_CLOSE`: Skip closing browser sessions
+- `PUPPETEER_MAX_CONCURRENT`: Maximum concurrent browser sessions (default `4`)
+- `PUPPETEER_SESSION_TYPES`: Comma-separated session types to run (default `browsing,vip,frustration,homepage,short,taxonomy`)
+- `PUPPETEER_LOOP`: `infinite` (default) or `single` for one pass
+- `PUPPETEER_DEBUG`: Set to `true` for verbose logging
 
 ### Nginx/Service Proxy Configuration Variables
 
