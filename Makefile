@@ -2,8 +2,9 @@
 DC=docker compose
 COMPOSE_FILE=docker-compose.yml
 COMPOSE_DEV_FILE=docker-compose.dev.yml
+COMPOSE_FRONTEND_PROD_FILE=docker-compose.dev.frontend-prod.yml
 
-# Default environment
+# Default environment: prod, dev or dev-frontend-prod
 ENV=prod
 
 # Optional follow flag for logs
@@ -13,11 +14,20 @@ FOLLOW?=
 GREEN=\033[0;32m
 NC=\033[0m # No Color
 
-.PHONY: help up down restart ps logs clean build dev prod dd-dev dd-prod backup-db
+# Compose file for the selected ENV
+ifeq ($(ENV),dev)
+COMPOSE=$(COMPOSE_DEV_FILE)
+else ifeq ($(ENV),dev-frontend-prod)
+COMPOSE=$(COMPOSE_FRONTEND_PROD_FILE)
+else
+COMPOSE=$(COMPOSE_FILE)
+endif
+
+.PHONY: help up down restart ps logs clean build dev prod frontend-prod prepare-release backup-db
 
 help: ## Show this help menu
-	@echo "Usage: make [TARGET] [ENV=prod|dev] [FOLLOW=f]"
-	@echo "For logs: make logs [service_name] [ENV=prod|dev] [FOLLOW=f]"
+	@echo "Usage: make [TARGET] [ENV=prod|dev|dev-frontend-prod] [FOLLOW=f]"
+	@echo "For logs: make logs [service_name] [ENV=prod|dev|dev-frontend-prod] [FOLLOW=f]"
 	@echo ""
 	@echo "Targets:"
 	@awk '/^[a-zA-Z\-\_0-9]+:/ { \
@@ -32,78 +42,52 @@ help: ## Show this help menu
 
 ## Start the containers
 up:
-	@if [ "$(ENV)" = "dev" ]; then \
-		echo "Starting development environment..."; \
-		$(DC) -f $(COMPOSE_DEV_FILE) up -d; \
-	else \
-		echo "Starting production environment..."; \
-		$(DC) -f $(COMPOSE_FILE) up -d; \
-	fi
+	@echo "Starting $(ENV) environment ($(COMPOSE))..."
+	@$(DC) -f $(COMPOSE) up -d
 
 ## Stop the containers
 down:
-	@if [ "$(ENV)" = "dev" ]; then \
-		echo "Stopping development environment..."; \
-		$(DC) -f $(COMPOSE_DEV_FILE) down; \
-	else \
-		echo "Stopping production environment..."; \
-		$(DC) -f $(COMPOSE_FILE) down; \
-	fi
+	@echo "Stopping $(ENV) environment ($(COMPOSE))..."
+	@$(DC) -f $(COMPOSE) down
 
 ## Restart the containers
 restart: down up
 
 ## Show running containers
 ps:
-	@if [ "$(ENV)" = "dev" ]; then \
-		$(DC) -f $(COMPOSE_DEV_FILE) ps; \
-	else \
-		$(DC) -f $(COMPOSE_FILE) ps; \
-	fi
+	@$(DC) -f $(COMPOSE) ps
 
 ## View container logs. Usage: make logs [service_name] [FOLLOW=f]
 logs:
-	@if [ "$(ENV)" = "dev" ]; then \
-		if [ -n "$(word 2,$(MAKECMDGOALS))" ]; then \
-			echo "Viewing logs for service $(word 2,$(MAKECMDGOALS)) in development environment..."; \
-			$(DC) -f $(COMPOSE_DEV_FILE) logs $(if $(FOLLOW),-f) $(word 2,$(MAKECMDGOALS)); \
-		else \
-			echo "Viewing all logs in development environment..."; \
-			$(DC) -f $(COMPOSE_DEV_FILE) logs $(if $(FOLLOW),-f); \
-		fi \
-	else \
-		if [ -n "$(word 2,$(MAKECMDGOALS))" ]; then \
-			echo "Viewing logs for service $(word 2,$(MAKECMDGOALS)) in production environment..."; \
-			$(DC) -f $(COMPOSE_FILE) logs $(if $(FOLLOW),-f) $(word 2,$(MAKECMDGOALS)); \
-		else \
-			echo "Viewing all logs in production environment..."; \
-			$(DC) -f $(COMPOSE_FILE) logs $(if $(FOLLOW),-f); \
-		fi \
-	fi
+	@echo "Viewing logs in $(ENV) environment ($(COMPOSE))..."
+	@$(DC) -f $(COMPOSE) logs $(if $(FOLLOW),-f) $(word 2,$(MAKECMDGOALS))
 
 ## Clean up containers, networks, and volumes
 clean:
-	@if [ "$(ENV)" = "dev" ]; then \
-		$(DC) -f $(COMPOSE_DEV_FILE) down -v --remove-orphans; \
-	else \
-		$(DC) -f $(COMPOSE_FILE) down -v --remove-orphans; \
-	fi
+	@$(DC) -f $(COMPOSE) down -v --remove-orphans
 
 ## Build or rebuild containers
 build:
-	@if [ "$(ENV)" = "dev" ]; then \
-		$(DC) -f $(COMPOSE_DEV_FILE) build; \
-	else \
-		$(DC) -f $(COMPOSE_FILE) build; \
-	fi
+	@$(DC) -f $(COMPOSE) build
 
 ## Switch to development environment
 dev:
-	@make up ENV=dev FRONTEND_COMMAND="npm run dev"
+	@make up ENV=dev
 
 ## Switch to production environment
 prod:
-	@make up ENV=prod FRONTEND_COMMAND="npm run prod"
+	@make up ENV=prod
+
+## Generate a dev compose file that builds the production frontend from source
+frontend-prod:
+	@python3 scripts/transform_compose_frontend.py docker-compose.dev.yml $(COMPOSE_FRONTEND_PROD_FILE)
+	@echo "${GREEN}Generated $(COMPOSE_FRONTEND_PROD_FILE). Start it with: make up ENV=dev-frontend-prod${NC}"
+
+## Generate docker-compose.generated.yml from the dev compose file to compare with docker-compose.yml
+prepare-release:
+	@python3 scripts/transform_compose.py docker-compose.dev.yml docker-compose.generated.yml
+	@echo "${GREEN}Compare it with docker-compose.yml, which keeps hand-maintained differences (for example the hardening settings):${NC}"
+	@echo "  diff docker-compose.yml docker-compose.generated.yml"
 
 ## Create a database backup
 backup-db:
