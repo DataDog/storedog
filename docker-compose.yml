@@ -206,6 +206,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 60s
     volumes:
       - postgres_logs:/var/log/pg_log:rw
     networks:

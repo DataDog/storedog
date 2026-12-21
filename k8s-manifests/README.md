@@ -24,10 +24,14 @@ k8s-manifests/
 
 ## Setup Script Guidance
 
-When a setup script (for example, an Instruqt `setup-control-plane` script) deploys Storedog, follow these rules for the Postgres password:
+When a setup script (for example, an Instruqt `setup-control-plane` script) deploys Storedog, follow these rules for the database passwords:
 
 - Generate each password (`POSTGRES_PASSWORD` and `DATADOG_DB_PASSWORD`) with `openssl rand -hex 16` and stop the script if a value is empty.
-- Create the `storedog-secrets` Secret after you create the `storedog` namespace and before you apply the `statefulsets/` and `deployments/` manifests.
+- Store `DATADOG_DB_PASSWORD` in two Secrets, because the Postgres pod and the node Agent run in different namespaces and can't read each other's Secrets:
+  - `storedog-secrets` in the `storedog` namespace (keys `POSTGRES_PASSWORD` and `DATADOG_DB_PASSWORD`), read by the Postgres pod.
+  - `datadog-secret` in the Agent's namespace (key `datadog-db-password`), read by the node Agent. If the Agent's setup already created `datadog-secret`, add the key to it. Without it, the node Agent pods fail to start.
+- Create `storedog-secrets` after you create the `storedog` namespace and before you apply the `statefulsets/` and `deployments/` manifests.
+- Create or update `datadog-secret` before you apply `datadog/datadog-agent.yaml`.
 - Don't add a Secret manifest to `storedog-app/`. The apply loop would overwrite the generated Secret.
 
 ```bash
@@ -41,6 +45,9 @@ kubectl create secret generic storedog-secrets \
   --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
   --from-literal=DATADOG_DB_PASSWORD="${DATADOG_DB_PASSWORD}" \
   -n storedog
+# Run this in the Agent's namespace (default shown) when datadog-secret already has the API and app keys
+kubectl patch secret datadog-secret --type merge \
+  -p "{\"stringData\":{\"datadog-db-password\":\"${DATADOG_DB_PASSWORD}\"}}"
 ```
 
 ## Admin Login
@@ -213,10 +220,11 @@ export ENABLE_SSL=${ENABLE_SSL:-true}
 > [!IMPORTANT]
 > Always export `ENABLE_SSL` before you run `envsubst` on `storedog-app/deployments/nginx.yaml`. If `ENABLE_SSL` is unset, `envsubst` writes an empty value and the `service-proxy` pod starts with SSL disabled and no error.
 
-The Datadog environment variable `DD_ENV` is set in two places. Update both values as needed. The commands below uses `envsubst` to update the variable values in place before applying the definition file.
+The Datadog environment variable `DD_ENV` is set in several places. Update each value as needed. The commands below use `envsubst` to update the variable values in place before applying the definition file.
 
 * The `datadog/datadog-agent.yaml` file on line 19.
 * The `storedog-app/configmaps/shared-config.yaml` file on line 22.
+* The `storedog-app/statefulsets/postgres.yaml` and `redis.yaml` files, in the `tags.datadoghq.com/env` labels. These keep the Postgres and Redis integration metrics tagged with the environment.
 
 > [!IMPORTANT]
 > These values should match.
@@ -368,10 +376,14 @@ kubectl create secret generic datadog-secret \
 
 4. **Create the Storedog Secret:**
 
-The repository doesn't include a Secret manifest, so the Postgres password never lives in source control. The following commands generate a random password and store it in the `storedog-secrets` Secret that the Postgres StatefulSet and the application deployments read:
+The repository doesn't include a Secret manifest, so the Postgres password never lives in source control. The following commands generate random passwords and store them in the `storedog-secrets` Secret that the Postgres StatefulSet and the application deployments read. `DATADOG_DB_PASSWORD` must be the same value you stored in `datadog-secret` in step 2, so the command stops if the variable is empty.
 
 ```bash
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
+if [ -z "$POSTGRES_PASSWORD" ] || [ -z "$DATADOG_DB_PASSWORD" ]; then
+  echo "POSTGRES_PASSWORD or DATADOG_DB_PASSWORD is empty. Export DATADOG_DB_PASSWORD from step 2 first." >&2
+  return 1 2>/dev/null || exit 1
+fi
 kubectl create secret generic storedog-secrets \
   --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
   --from-literal=DATADOG_DB_PASSWORD="${DATADOG_DB_PASSWORD}" \
