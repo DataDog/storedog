@@ -139,17 +139,20 @@ The production frontend image reads these variables when the container starts. I
 
 - `POSTGRES_USER`: Database username (default: `postgres`)
 - `POSTGRES_PASSWORD`: Database password (default: `postgres`). Generate a random value in setup scripts. See [Setup script guidance](#setup-script-guidance-docker).
+- `DATADOG_DB_PASSWORD`: Password for the `datadog` monitoring user that the Agent's Postgres check uses (default: `datadog`). The `postgres` image sets it on the first start of an empty database, with statement logging paused so the password never reaches the logs. Passed to both the `postgres` and `dd-agent` services, because the check reads it through `%%env_DATADOG_DB_PASSWORD%%`. Changing it later has no effect on an existing database volume.
 - `DB_HOST`: PostgreSQL host (default: `postgres`)
 - `DB_PORT`: PostgreSQL port (default: `5432`)
 - `DB_POOL`: Database connection pool size (default: `25`)
 
 #### Setup script guidance (Docker)
 
-The `postgres` default is for local development. When a setup script deploys Storedog with Docker Compose, generate a random password before you start the containers:
+The `postgres` default is for local development. When a setup script deploys Storedog with Docker Compose, generate random passwords before you start the containers:
 
 ```bash
 export POSTGRES_PASSWORD=$(openssl rand -hex 16)
+export DATADOG_DB_PASSWORD=$(openssl rand -hex 16)
 echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}" >> .env
+echo "DATADOG_DB_PASSWORD=${DATADOG_DB_PASSWORD}" >> .env
 docker compose up -d
 ```
 

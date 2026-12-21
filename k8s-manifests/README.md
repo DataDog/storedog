@@ -26,18 +26,20 @@ k8s-manifests/
 
 When a setup script (for example, an Instruqt `setup-control-plane` script) deploys Storedog, follow these rules for the Postgres password:
 
-- Generate the password with `openssl rand -hex 16` and stop the script if the value is empty.
+- Generate each password (`POSTGRES_PASSWORD` and `DATADOG_DB_PASSWORD`) with `openssl rand -hex 16` and stop the script if a value is empty.
 - Create the `storedog-secrets` Secret after you create the `storedog` namespace and before you apply the `statefulsets/` and `deployments/` manifests.
 - Don't add a Secret manifest to `storedog-app/`. The apply loop would overwrite the generated Secret.
 
 ```bash
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
-if [ -z "$POSTGRES_PASSWORD" ]; then
-  echo "Could not generate POSTGRES_PASSWORD" >&2
+DATADOG_DB_PASSWORD=$(openssl rand -hex 16)
+if [ -z "$POSTGRES_PASSWORD" ] || [ -z "$DATADOG_DB_PASSWORD" ]; then
+  echo "Could not generate the database passwords" >&2
   exit 1
 fi
 kubectl create secret generic storedog-secrets \
   --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  --from-literal=DATADOG_DB_PASSWORD="${DATADOG_DB_PASSWORD}" \
   -n storedog
 ```
 
@@ -306,12 +308,14 @@ helm repo update
 helm install datadog-operator datadog/datadog-operator
 ```
 
-2. Create a Kubernetes secret with your Datadog API and app keys:
+2. Generate the password for the Postgres `datadog` monitoring user, then create a Kubernetes secret with your Datadog API and app keys and that password. The Agent's Postgres check reads the password from this secret, and step 4 stores the same value in `storedog-secrets` for the Postgres pod. Keep `DATADOG_DB_PASSWORD` exported in your shell until you finish step 4.
 
 ```bash
+export DATADOG_DB_PASSWORD=$(openssl rand -hex 16)
 kubectl create secret generic datadog-secret \
   --from-literal api-key=${DD_API_KEY} \
-  --from-literal app-key=${DD_APP_KEY}
+  --from-literal app-key=${DD_APP_KEY} \
+  --from-literal datadog-db-password=${DATADOG_DB_PASSWORD}
 ```
 
 3. Apply the Datadog Agent definition and use `envsubst` to substitute the environment variable in the definition file.
@@ -370,6 +374,7 @@ The repository doesn't include a Secret manifest, so the Postgres password never
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
 kubectl create secret generic storedog-secrets \
   --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  --from-literal=DATADOG_DB_PASSWORD="${DATADOG_DB_PASSWORD}" \
   -n storedog
 ```
 

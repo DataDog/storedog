@@ -11,6 +11,7 @@ services:
       - DD_CLOUD_PROVIDER_METADATA=[]
       - DD_HOSTNAME=${DD_HOSTNAME:-production-host}
       - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
+      - DATADOG_DB_PASSWORD=${DATADOG_DB_PASSWORD:-datadog}
     networks:
       - storedog-network
     volumes:
@@ -199,7 +200,9 @@ services:
     depends_on:
       - dd-agent
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      # Checks over TCP. On first start the image loads its data with a temporary
+      # server that only listens on a socket, so a socket check reports ready too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -210,12 +213,13 @@ services:
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - DATADOG_DB_PASSWORD=${DATADOG_DB_PASSWORD:-datadog}
     labels:
       com.datadoghq.tags.service: 'store-db'
       com.datadoghq.tags.version: '${DD_VERSION_POSTGRES:-15.0}'
       com.datadoghq.ad.check_names: '["postgres"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":5432, "username":"datadog", "password":"datadog"}]'
+      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":5432, "username":"datadog", "password":"%%env_DATADOG_DB_PASSWORD%%"}]'
       com.datadoghq.ad.logs: '[{"source": "postgresql", "service":"store-db", "auto_multi_line_detection": true, "path": "/var/log/pg_log/postgresql*.json", "type": "file"}]'
   redis:
     image: redis:6.2-alpine

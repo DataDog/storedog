@@ -38,7 +38,7 @@ spec:
           {
             "postgres": {
             "init_config": {},
-            "instances": [{"host":"%%host%%", "port":5432, "username":"datadog", "password":"datadog"}]
+            "instances": [{"host":"%%host%%", "port":5432, "username":"datadog", "password":"%%env_DATADOG_DB_PASSWORD%%"}]
             }
           }
     spec:
@@ -59,6 +59,15 @@ spec:
                 secretKeyRef:
                   name: storedog-secrets
                   key: POSTGRES_PASSWORD
+            - name: DATADOG_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: storedog-secrets
+                  key: DATADOG_DB_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 5
           volumeMounts:
             - name: postgres-data
               mountPath: /var/lib/postgresql/data

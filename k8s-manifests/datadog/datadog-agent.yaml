@@ -46,6 +46,11 @@ spec:
       env:
         - name: DD_CLOUD_PROVIDER_METADATA
           value: "[]"
+        - name: DATADOG_DB_PASSWORD # Read by the Postgres check through %%env_DATADOG_DB_PASSWORD%%
+          valueFrom:
+            secretKeyRef:
+              name: datadog-secret
+              key: datadog-db-password
       containers:
         agent:
           volumeMounts:

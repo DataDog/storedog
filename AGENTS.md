@@ -44,7 +44,7 @@ When a user asks to run Storedog on Kubernetes, walk them through these steps in
 - Check free disk on the node (`kubectl describe node | grep -A6 Conditions`). The images need several GB, and on a nearly full local VM (often Docker build cache, see `docker system df`) the kubelet evicts pods with `DiskPressure`. Ask before pruning anything.
 
 **2. Collect inputs.** Ask the user to export these in their shell. Never echo secret values or write them to files.
-- Secrets: `DD_API_KEY`, `DD_APP_KEY`, `DD_APPLICATION_ID`, `DD_CLIENT_TOKEN` (RUM). `datadog-secret` must contain an `app-key`, but it's only used by the Cluster Agent's External Metrics Server, which isn't enabled. Guide the user to create a service-account-owned application key scoped to `timeseries_query` only (see "Create the Datadog application key" in `k8s-manifests/README.md`), never an unscoped key with all their permissions. If `pup` is installed, offer to run the README's `pup` steps for them. `pup auth login` opens a browser, so the user runs that step themselves.
+- Secrets: `DD_API_KEY`, `DD_APP_KEY`, `DD_APPLICATION_ID`, `DD_CLIENT_TOKEN` (RUM), plus two generated passwords the user doesn't need to see: `POSTGRES_PASSWORD` and `DATADOG_DB_PASSWORD` (`openssl rand -hex 16` each). `datadog-secret` must contain an `app-key`, but it's only used by the Cluster Agent's External Metrics Server, which isn't enabled. Guide the user to create a service-account-owned application key scoped to `timeseries_query` only (see "Create the Datadog application key" in `k8s-manifests/README.md`), never an unscoped key with all their permissions. If `pup` is installed, offer to run the README's `pup` steps for them. `pup auth login` opens a browser, so the user runs that step themselves.
 - Images: `REGISTRY_URL` and `SD_TAG`. The default recommendation is the published images, `REGISTRY_URL=ghcr.io/datadog/storedog`. `latest` and release tags from `1.6.0` on are multi-arch (amd64/arm64), except `puppeteer`, which is amd64-only (its base image has no arm64 build; arm64 nodes need emulation for that one pod). Older release tags (`1.5.2` and earlier) are **amd64-only**: on arm64 nodes (Apple Silicon with Rancher Desktop, kind, minikube…) they run under emulation and the frontend's `next build` segfaults (`qemu: uncaught target signal 11`), so use `1.6.0` or later, or `latest`. Pick a release tag with `git tag --sort=-v:refname | grep -E '^[0-9]'`. Check with `docker buildx imagetools inspect ghcr.io/datadog/storedog/frontend:$SD_TAG`. Build into a local registry (`localhost:5000`, see the README) only when testing local code changes.
 - Datadog site: `DD_SITE` sets the site for both the Datadog Agent (`datadog/datadog-agent.yaml`) and RUM (`NEXT_PUBLIC_DD_SITE`). Export it before running `envsubst`. If it's unset, the Agent and RUM fall back to US1 (`datadoghq.com`). For any other site (EU, US3, US5, AP1…), export `DD_SITE` explicitly.
 - Versions/env: `DD_ENV` (e.g. `storedog-k8s`), `DD_VERSION_ADS`, `DD_VERSION_BACKEND`, `DD_VERSION_DISCOUNTS`, `DD_VERSION_NGINX`, `NEXT_PUBLIC_DD_VERSION_FRONTEND`.
@@ -55,7 +55,7 @@ When a user asks to run Storedog on Kubernetes, walk them through these steps in
 ```sh
 helm repo add datadog https://helm.datadoghq.com && helm repo update
 helm install datadog-operator datadog/datadog-operator
-kubectl create secret generic datadog-secret --from-literal api-key="$DD_API_KEY" --from-literal app-key="$DD_APP_KEY"
+kubectl create secret generic datadog-secret --from-literal api-key="$DD_API_KEY" --from-literal app-key="$DD_APP_KEY" --from-literal datadog-db-password="$DATADOG_DB_PASSWORD"
 envsubst < k8s-manifests/datadog/datadog-agent.yaml | kubectl apply -f -
 ```
 
@@ -64,6 +64,8 @@ envsubst < k8s-manifests/datadog/datadog-agent.yaml | kubectl apply -f -
 **5. Deploy Storedog.**
 ```sh
 kubectl create namespace storedog
+kubectl create secret generic storedog-secrets -n storedog \
+  --from-literal=POSTGRES_PASSWORD="$POSTGRES_PASSWORD" --from-literal=DATADOG_DB_PASSWORD="$DATADOG_DB_PASSWORD"
 kubectl create secret generic datadog-secret -n storedog \
   --from-literal=dd_application_id="$DD_APPLICATION_ID" --from-literal=dd_client_token="$DD_CLIENT_TOKEN"
 for f in k8s-manifests/storedog-app/*/*.yaml; do envsubst < "$f" | kubectl apply -n storedog -f -; done
