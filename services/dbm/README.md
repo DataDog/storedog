@@ -281,5 +281,5 @@ for file in k8s-manifests/storedog-app/deployments/*.yaml; do envsubst < "$file"
 ```bash
 kubectl apply -f k8s-manifests/storedog-app/configmaps/shared-config.yaml -n fake-traffic
 export STOREDOG_URL=${STOREDOG_URL:-http://service-proxy.default.svc.cluster.local}
-for file in k8s-manifests/fake-traffic/*.yaml; do envsubst < "$file" | kubectl apply -n fake-traffic -f -; done
+for file in k8s-manifests/fake-traffic/*.yaml; do envsubst '${REGISTRY_URL} ${SD_TAG} ${STOREDOG_URL}' < "$file" | kubectl apply -n fake-traffic -f -; done
 ```
