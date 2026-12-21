@@ -17,6 +17,7 @@ metadata:
   labels:
     app: redis
     team: database
+    tags.datadoghq.com/env: ${DD_ENV}
     tags.datadoghq.com/service: redis
     tags.datadoghq.com/version: "6.2"
 spec:
@@ -30,6 +31,7 @@ spec:
       labels:
         app: redis
         team: database
+        tags.datadoghq.com/env: ${DD_ENV}
         tags.datadoghq.com/service: redis
         tags.datadoghq.com/version: "6.2"
       annotations:
