@@ -17,6 +17,7 @@ metadata:
   labels:
     app: store-db
     team: database
+    tags.datadoghq.com/env: ${DD_ENV}
     tags.datadoghq.com/service: store-db
     tags.datadoghq.com/version: "15.0"
 spec:
@@ -30,6 +31,7 @@ spec:
       labels:
         app: store-db
         team: database
+        tags.datadoghq.com/env: ${DD_ENV}
         tags.datadoghq.com/service: store-db
         tags.datadoghq.com/version: "15.0"
       annotations:

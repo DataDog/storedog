@@ -215,6 +215,7 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - DATADOG_DB_PASSWORD=${DATADOG_DB_PASSWORD:-datadog}
     labels:
+      com.datadoghq.tags.env: '${DD_ENV:-production}'
       com.datadoghq.tags.service: 'store-db'
       com.datadoghq.tags.version: '${DD_VERSION_POSTGRES:-15.0}'
       com.datadoghq.ad.check_names: '["postgres"]'
@@ -237,6 +238,7 @@ services:
     networks:
       - storedog-network
     labels:
+      com.datadoghq.tags.env: '${DD_ENV:-production}'
       com.datadoghq.tags.service: 'redis'
       com.datadoghq.tags.version: '${DD_VERSION_REDIS:-6.2}'
       com.datadoghq.ad.check_names: '["redisdb"]'
