@@ -49,6 +49,7 @@ When a user asks to run Storedog on Kubernetes, walk them through these steps in
 - Datadog site: `DD_SITE` sets the site for both the Datadog Agent (`datadog/datadog-agent.yaml`) and RUM (`NEXT_PUBLIC_DD_SITE`). Export it before running `envsubst`. If it's unset, the Agent and RUM fall back to US1 (`datadoghq.com`). For any other site (EU, US3, US5, AP1…), export `DD_SITE` explicitly.
 - Versions/env: `DD_ENV` (e.g. `storedog-k8s`), `DD_VERSION_ADS`, `DD_VERSION_BACKEND`, `DD_VERSION_DISCOUNTS`, `DD_VERSION_NGINX`, `NEXT_PUBLIC_DD_VERSION_FRONTEND`.
 - `ENABLE_SSL`: must be exported explicitly. Use `false` on any cluster without Instruqt/GCP instance metadata (kind, minikube, most laptops). With `true`, the proxy downloads its certificate from that metadata and crash-loops without it.
+- `STOREDOG_URL`: Puppeteer's target URL in `k8s-manifests/fake-traffic/puppeteer.yaml`. Export before `envsubst`, for example `export STOREDOG_URL=${STOREDOG_URL:-http://service-proxy.storedog.svc.cluster.local}`. Labs use the public app URL so RUM Session Replay can load assets.
 - Before applying anything, verify that every variable is non-empty (e.g. `grep -rho '\${[A-Z_]*}' k8s-manifests | sort -u` lists them all). `envsubst` silently replaces unset variables with empty strings, so mistakes show up later as broken pods, not as errors.
 
 **3. Install the Datadog Agent.**
@@ -70,6 +71,7 @@ kubectl create secret generic datadog-secret -n storedog \
   --from-literal=dd_application_id="$DD_APPLICATION_ID" --from-literal=dd_client_token="$DD_CLIENT_TOKEN"
 for f in k8s-manifests/storedog-app/*/*.yaml; do envsubst < "$f" | kubectl apply -n storedog -f -; done
 kubectl create namespace fake-traffic
+export STOREDOG_URL=${STOREDOG_URL:-http://service-proxy.storedog.svc.cluster.local}
 envsubst < k8s-manifests/fake-traffic/puppeteer.yaml | kubectl apply -f -
 ```
 `service-proxy` publishes port 443 on its node with `hostPort`. On k3s-based clusters with the bundled Traefik (Rancher Desktop, k3s, k3d), Traefik already holds port 443 and the pod stays `Pending` ("didn't have free ports"). Either disable Traefik (Rancher Desktop: Preferences > Kubernetes > uncheck Traefik), or remove the host port and use port-forward:
@@ -77,7 +79,7 @@ envsubst < k8s-manifests/fake-traffic/puppeteer.yaml | kubectl apply -f -
 kubectl -n storedog patch deployment service-proxy --type=json \
   -p '[{"op":"remove","path":"/spec/template/spec/containers/0/ports/1/hostPort"}]'
 ```
-Puppeteer targets `service-proxy.storedog.svc.cluster.local`. If the user picked another namespace, update `STOREDOG_URL` in `puppeteer.yaml` and the `-n` flags.
+Puppeteer reads `STOREDOG_URL` from the shell at `envsubst` time. If the user picked another namespace, set `STOREDOG_URL` to that namespace's cluster DNS name. In labs, set it to the public URL so Session Replay loads images.
 
 **6. Verify.**
 - `kubectl get pods -n storedog -w` until everything is `Running`, and `kubectl get pvc -n storedog` shows `Bound`. Backend and worker wait on postgres/redis, so early restarts are normal for a minute or two.

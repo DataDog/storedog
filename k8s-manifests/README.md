@@ -212,6 +212,7 @@ export DD_VERSION_DISCOUNTS=1.0.0
 export DD_VERSION_NGINX=1.28.0
 export NEXT_PUBLIC_DD_VERSION_FRONTEND=1.0.0
 export ENABLE_SSL=${ENABLE_SSL:-true}
+export STOREDOG_URL=${STOREDOG_URL:-http://service-proxy.storedog.svc.cluster.local}
 ```
 
 > [!IMPORTANT]
@@ -416,10 +417,9 @@ kubectl create namespace fake-traffic
 
 7. **Deploy Puppeteer:**
 
-> [!IMPORTANT]
-> If you're using a namespace other than `storedog`, you must edit the `STOREDOG_URL` in `puppeteer.yaml`.
+The Puppeteer manifest substitutes `STOREDOG_URL` with `envsubst`. Export it before you apply the manifest. The default above uses the in-cluster `service-proxy` Service in the `storedog` namespace. If the app runs in another namespace, set `STOREDOG_URL` to that namespace's cluster DNS name, for example `http://service-proxy.my-namespace.svc.cluster.local`.
 
-The following command sets variables and deploys Puppeteer.
+In Instruqt and other labs, set `STOREDOG_URL` to the learner-facing public URL (same idea as [Puppeteer user session simulation variables](../README.md#puppeteer-user-session-simulation-variables) for Docker Compose). Session Replay needs that public URL so replay can load images and other assets the browser fetched during the session.
 
 ```bash
 envsubst < k8s-manifests/fake-traffic/puppeteer.yaml | kubectl apply -f -

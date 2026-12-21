@@ -22,8 +22,7 @@ spec:
           image: ${REGISTRY_URL}/puppeteer:${SD_TAG}
           env:
             - name: STOREDOG_URL
-              # Change namespace as needed
-              value: "http://service-proxy.default.svc.cluster.local"
+              value: "${STOREDOG_URL}"
             - name: PUPPETEER_TIMEOUT
               value: "30000"
             - name: PUPPETEER_MAX_CONCURRENT
