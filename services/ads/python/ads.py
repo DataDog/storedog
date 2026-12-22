@@ -89,7 +89,10 @@ def status():
         # fetch error rate from header if present (0 - 1)
         error_rate = 1
         if 'X-Error-Rate' in flask_request.headers:
-            error_rate = float(flask_request.headers['X-Error-Rate'])
+            try:
+                error_rate = float(flask_request.headers['X-Error-Rate'])
+            except ValueError:
+                logger.warning('Invalid X-Error-Rate header, using %s', error_rate)
 
         if throw_error and random.random() < error_rate:
             try:

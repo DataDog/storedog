@@ -15,7 +15,7 @@ import java.net.URI;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.apache.commons.io.IOUtils;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.HashMap;
+import org.springframework.http.HttpHeaders;
 import java.util.Optional;
 import org.springframework.web.bind.annotation.RequestParam;
 import java.util.concurrent.TimeoutException;
@@ -34,6 +34,7 @@ import org.springframework.boot.CommandLineRunner;
 public class AdsJavaApplication {
 
     private static final Logger logger = LoggerFactory.getLogger(AdsJavaApplication.class);
+    private static final double DEFAULT_ERROR_RATE = 1;
 
     @Autowired
     private AdvertisementRepository advertisementRepository;
@@ -115,19 +116,11 @@ public class AdsJavaApplication {
         value = "/ads",
         produces = MediaType.APPLICATION_JSON_VALUE
     )
-    public List<Advertisement> ads(@RequestHeader HashMap<String, String> headers) {
+    public List<Advertisement> ads(@RequestHeader HttpHeaders headers) {
         logger.info("/ads called");
 
-        boolean errorFlag = false;
-        if(headers.get("x-throw-error") != null) {
-            errorFlag = Boolean.parseBoolean(headers.get("x-throw-error"));
-        }
-
-        // if x-error-rate is present, set to variable errorRate (if missing, set to 1)
-        double errorRate = 1;
-        if(headers.get("x-error-rate") != null) {
-            errorRate = Double.parseDouble(headers.get("x-error-rate"));
-        }
+        boolean errorFlag = Boolean.parseBoolean(headers.getFirst("X-Throw-Error"));
+        double errorRate = parseErrorRate(headers.getFirst("X-Error-Rate"));
 
         if(errorFlag && Math.random() < errorRate) {
             // Intentionally throw error here to demonstrate Logs Error Tracking behavior
@@ -141,6 +134,18 @@ public class AdsJavaApplication {
             List<Advertisement> ads = advertisementRepository.findAll();
             logger.info("Total ads available: " + ads.size());
             return ads;
+        }
+    }
+
+    private static double parseErrorRate(String header) {
+        if (header == null || header.isBlank()) {
+            return DEFAULT_ERROR_RATE;
+        }
+        try {
+            return Double.parseDouble(header);
+        } catch (NumberFormatException e) {
+            logger.warn("Invalid X-Error-Rate header: {}, using {}", header, DEFAULT_ERROR_RATE);
+            return DEFAULT_ERROR_RATE;
         }
     }
 

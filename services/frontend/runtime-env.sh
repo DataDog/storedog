@@ -33,6 +33,7 @@ FILE_LIST=/app/.runtime-env/files.txt
 
 default_for() {
   case "$1" in
+    NEXT_PUBLIC_ADS_ERROR_RATE) echo "0.25" ;;
     NEXT_PUBLIC_DD_APPLICATION_ID) echo "DD_APPLICATION_ID-not-set" ;;
     NEXT_PUBLIC_DD_CLIENT_TOKEN) echo "DD_CLIENT_TOKEN-not-set" ;;
     NEXT_PUBLIC_DD_ENV) echo "production" ;;
