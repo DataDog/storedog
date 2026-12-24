@@ -106,6 +106,17 @@ See the [Environment Variables](#environment-variables) section below for more d
 > [!NOTE]
 > `docker-compose.dev.yml` builds the frontend from the `development` target of its `Dockerfile` and runs `npm run dev` with hot reload. The published image (`docker-compose.yml`) uses the `production` target, which runs `next build` while the image builds. To try the production frontend from your local source, run `make frontend-prod` and then `make up ENV=dev-frontend-prod`.
 
+### Healthchecks
+
+The `frontend`, `backend`, `discounts`, `postgres`, and `redis` services use healthchecks so dependent services start in the right order. Labs run for about an hour, so the checks only matter at startup.
+
+- Docker Engine 25 or later is required, because the checks use `start_interval`. Run `docker version` to see your version.
+- Docker runs each check every 2 seconds until it passes for the first time. Compose then starts the dependent services right away.
+- After the first success, Docker waits 24 hours before the next check. This keeps repeated healthcheck traffic out of your Datadog data.
+- A service has 5 minutes (`start_period`) to pass. If it doesn't, Docker marks it `unhealthy` and Compose stops with an error.
+- `docker ps` can still show `healthy` after a service breaks. Use the service logs or Datadog to check a running service.
+- On Kubernetes, the `frontend` liveness and readiness probes only check that port `3000` accepts connections, so they don't add homepage traces to your Datadog data.
+
 ## Environment Variables
 
 ### Core Datadog Variables

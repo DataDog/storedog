@@ -36,12 +36,15 @@ services:
         condition: service_started
       backend:
         condition: service_healthy
+    # Checks run every start_interval until the first success, then once per interval (24h).
+    # retries stays at 1: a higher value would wait 24h per retry before reporting a failure.
     healthcheck:
       test: ["CMD", "node", "-e", "require('net').connect(3000, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
-      interval: 5s
+      interval: 24h
       timeout: 5s
-      retries: 10
-      start_period: 60s
+      retries: 1
+      start_period: 300s
+      start_interval: 2s
     volumes:
       - ./services/frontend:/app
       - /app/node_modules
@@ -87,10 +90,11 @@ services:
         condition: service_started
     healthcheck:
       test: ["CMD", "nc", "-z", "localhost", "4000"]
-      interval: 5s
+      interval: 24h
       timeout: 5s
-      retries: 10
-      start_period: 60s
+      retries: 1
+      start_period: 300s
+      start_interval: 2s
     networks:
       - storedog-network
     volumes:
@@ -171,10 +175,11 @@ services:
         condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:2814/')"]
-      interval: 5s
+      interval: 24h
       timeout: 5s
-      retries: 10
-      start_period: 30s
+      retries: 1
+      start_period: 300s
+      start_interval: 2s
     environment:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
@@ -258,10 +263,11 @@ services:
       # Checks over TCP. On first start the image loads its data with a temporary
       # server that only listens on a socket, so a socket check reports ready too early.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
-      interval: 5s
+      interval: 24h
       timeout: 5s
-      retries: 10
-      start_period: 60s
+      retries: 1
+      start_period: 300s
+      start_interval: 2s
     volumes:
       - postgres_logs:/var/log/pg_log:rw
     networks:
@@ -287,10 +293,11 @@ services:
         condition: service_started
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 24h
       timeout: 5s
-      retries: 10
-      start_period: 10s
+      retries: 1
+      start_period: 300s
+      start_interval: 2s
     volumes:
       - 'redis:/data'
     networks:

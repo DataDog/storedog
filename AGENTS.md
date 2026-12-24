@@ -20,14 +20,14 @@ docker compose -f docker-compose.dev.yml up -d --build <service>   # rebuild one
 make help                            # list all Makefile targets (up, down, build, clean, backup-db, ...)
 ```
 
-- Compose services use healthchecks (frontend, backend, discounts, redis) with `depends_on: condition: service_healthy`. Don't reintroduce `wait-for-it` or a frontend `command` override. The frontend image's entrypoint handles startup.
+- Compose services use healthchecks (frontend, backend, discounts, postgres, redis) with `depends_on: condition: service_healthy`. The checks only run frequently until the first success (`start_interval`, 24h `interval`). Don't restore a short `interval`, which adds noise to lab telemetry. Don't reintroduce `wait-for-it` or a frontend `command` override. The frontend image's entrypoint handles startup.
 - `docker-compose.dev.yml` builds from `./services/*`, bind-mounts frontend and backend source (frontend runs `npm run dev` with hot reload), and sets `DD_ENV=development`.
 - `docker-compose.yml` pulls prebuilt `ghcr.io/datadog/storedog/*` images (`STOREDOG_IMAGE_VERSION`, default `latest`) and is what the labs use. It deliberately sets fewer env vars and relies on in-image defaults. Keep that in mind before adding required env vars.
 - `ENABLE_SSL` defaults to `true`. The proxy then needs a certificate (Instruqt-provisioned or mounted) and fails to start without one. Port 80 is not published to the host by default.
 
 When a user asks to run Storedog locally with Compose, walk them through these steps:
 
-1. **Check Docker:** `docker info` succeeds and `docker compose version` works. Puppeteer is `linux/amd64` in compose, so Apple Silicon needs emulation (Rosetta or QEMU) for it.
+1. **Check Docker:** `docker info` succeeds, `docker compose version` works, and Docker Engine is 25 or later (healthchecks use `start_interval`). Puppeteer is `linux/amd64` in compose, so Apple Silicon needs emulation (Rosetta or QEMU) for it.
 2. **Fill in `.env`:** `cp .env.template .env` (it's gitignored). Ask the user to fill in `DD_API_KEY`, `NEXT_PUBLIC_DD_APPLICATION_ID` and `NEXT_PUBLIC_DD_CLIENT_TOKEN` themselves (`DD_APP_KEY` isn't used by any Compose service, so it can stay empty); never echo or commit their values. Everything else has working defaults.
 3. **Choose SSL or plain HTTP:** for local runs without a certificate, uncomment `ENABLE_SSL=false` in `.env` and uncomment `- '80:80'` under `service-proxy` in `docker-compose.dev.yml`. Both are needed for `http://localhost`. Don't commit the port-mapping change: the labs rely on it being off.
 4. **Start the stack:** `docker compose -f docker-compose.dev.yml up -d`. The first build takes several minutes.

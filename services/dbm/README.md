@@ -76,10 +76,12 @@ postgres:
   depends_on:
     - dd-agent
   healthcheck:
-    test: ["CMD-SHELL", "pg_isready -U postgres"]
-    interval: 5s
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+    interval: 24h
     timeout: 5s
-    retries: 10
+    retries: 1
+    start_period: 300s
+    start_interval: 2s
   volumes:
     - postgres_logs:/var/log/pg_log:rw
   networks:
