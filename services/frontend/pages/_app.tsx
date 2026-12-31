@@ -61,6 +61,9 @@ function getRumConfig(applicationId: string, clientToken: string): RumInitConfig
       },
     ],
     traceSampleRate: 100,
+    // v7 defaults this to true, which adds a `baggage` header to traced requests.
+    // service-proxy doesn't allow that header for cross-origin lab domains, so keep it off.
+    propagateTraceBaggage: false,
     allowUntrustedEvents: true,
     beforeSend: (event: any) => {
       // Route to appropriate event handler
